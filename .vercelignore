@@ -3,6 +3,10 @@
 .env.*
 !.env.example
 
+# Version control metadata — must never be published to the web root.
+.git/
+.gitignore
+
 # Python
 **/__pycache__/
 **/*.py[cod]
