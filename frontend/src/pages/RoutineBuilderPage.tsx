@@ -70,6 +70,23 @@ export function RoutineBuilderPage() {
   ])
   const [saving, setSaving] = useState(false)
   const [firstRoutine, setFirstRoutine] = useState(false)
+  const [days, setDays] = useState<number[]>([])
+  const [specialOn, setSpecialOn] = useState('')
+
+  const WEEKDAYS = [
+    { value: 1, label: 'Mon' },
+    { value: 2, label: 'Tue' },
+    { value: 3, label: 'Wed' },
+    { value: 4, label: 'Thu' },
+    { value: 5, label: 'Fri' },
+    { value: 6, label: 'Sat' },
+    { value: 7, label: 'Sun' },
+  ]
+
+  const toggleDay = (value: number) =>
+    setDays((current) =>
+      current.includes(value) ? current.filter((day) => day !== value) : [...current, value].sort(),
+    )
 
   useEffect(() => {
     let cancelled = false
@@ -144,6 +161,8 @@ export function RoutineBuilderPage() {
           scheduled_time: task.scheduled_time,
           coin_value: task.coin_value,
         })),
+        days_of_week: days.join(','),
+        special_on: specialOn || null,
       })
       emitTasksChanged()
       push('Routine created. Check tasks in at their scheduled times.', 'success')
@@ -169,6 +188,52 @@ export function RoutineBuilderPage() {
 
       <Card className="space-y-5">
         <Field label="Routine name" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} />
+
+        <div className="space-y-3">
+          <div>
+            <span className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-muted">
+              Which days does this routine run?
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {WEEKDAYS.map((day) => {
+                const on = days.includes(day.value)
+                return (
+                  <Button
+                    key={day.value}
+                    type="button"
+                    size="sm"
+                    variant={on ? 'primary' : 'secondary'}
+                    onClick={() => toggleDay(day.value)}
+                    disabled={Boolean(specialOn)}
+                  >
+                    {day.label}
+                  </Button>
+                )
+              })}
+            </div>
+            <p className="mt-1.5 text-xs text-muted">
+              {days.length === 0
+                ? 'No day picked: this routine runs every day.'
+                : `Runs on ${days.length} day(s) each week.`}
+            </p>
+          </div>
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-muted">
+              Special day routine (optional)
+            </span>
+            <input
+              type="date"
+              value={specialOn}
+              onChange={(event) => setSpecialOn(event.target.value)}
+              className="focus-ring rounded-lg bg-surface-2 px-3 py-2 text-sm"
+            />
+            <span className="mt-1.5 block text-xs text-muted">
+              {specialOn
+                ? `This routine runs only on ${specialOn}.`
+                : 'Pick a date for a one-off routine, like a birthday or an exam day.'}
+            </span>
+          </label>
+        </div>
 
         <div>
           <span className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-muted">Start from a template</span>

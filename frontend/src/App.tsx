@@ -9,6 +9,7 @@ import { ProtectedRoute } from './components/ProtectedRoute'
 import { SessionLoading } from './components/SessionLoading'
 import { useImmersiveFullscreen } from './lib/fullscreen'
 import { AuthCallbackPage } from './pages/AuthCallbackPage'
+import { CalendarPage } from './pages/CalendarPage'
 import { LandingPage } from './pages/LandingPage'
 import { DuelPage } from './pages/DuelPage'
 import { LeaderboardPage } from './pages/LeaderboardPage'
@@ -114,6 +115,7 @@ export default function App() {
           <Route path="/dashboard" element={<Navigate to="/app" replace />} />
           <Route path="/routines/new" element={<RoutineBuilderPage />} />
           <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/shop" element={<ShopPage />} />
           <Route path="/leaderboard" element={<LeaderboardPage />} />
 <Route path="/friends" element={<DuelPage />} />

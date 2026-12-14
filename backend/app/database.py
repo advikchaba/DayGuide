@@ -118,6 +118,32 @@ def _migrate_existing_tables() -> None:
             "ALTER TABLE tasks ADD COLUMN scheduled_time VARCHAR(5) NOT NULL DEFAULT '09:00'"
         )
 
+    if "routines" in tables:
+        routine_columns = columns("routines")
+        if "days_of_week" not in routine_columns:
+            statements.append(
+                "ALTER TABLE routines ADD COLUMN days_of_week VARCHAR(20) NOT NULL DEFAULT ''"
+            )
+        if "special_on" not in routine_columns:
+            statements.append("ALTER TABLE routines ADD COLUMN special_on DATE")
+
+    if "duel_task_completions" in tables:
+        duel_columns = columns("duel_task_completions")
+        if "verified" not in duel_columns:
+            default = "0" if dialect == "sqlite" else "FALSE"
+            statements.append(
+                f"ALTER TABLE duel_task_completions ADD COLUMN verified BOOLEAN NOT NULL DEFAULT {default}"
+            )
+        if "proof_id" not in duel_columns:
+            statements.append("ALTER TABLE duel_task_completions ADD COLUMN proof_id INTEGER")
+
+    if "proofs" in tables:
+        proof_columns = columns("proofs")
+        if "duel_id" not in proof_columns:
+            statements.append("ALTER TABLE proofs ADD COLUMN duel_id INTEGER")
+        if "duel_task_id" not in proof_columns:
+            statements.append("ALTER TABLE proofs ADD COLUMN duel_task_id INTEGER")
+
     if "task_completions" in tables:
         completion_columns = columns("task_completions")
         if "on_time" not in completion_columns:

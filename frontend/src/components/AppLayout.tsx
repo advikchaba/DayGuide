@@ -9,6 +9,7 @@ import { ThemeBanner } from './ThemeBanner'
 const LINKS = [
   { to: '/app', label: 'Routine' },
   { to: '/reports', label: 'Reports' },
+  { to: '/calendar', label: 'Calendar' },
   { to: '/shop', label: 'Shop' },
   { to: '/leaderboard', label: 'Ladder' },
   { to: '/friends', label: 'Duel' },

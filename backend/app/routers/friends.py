@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_profile
 from ..database import get_db
 from ..economy import apply_rewards, timing_reward, today
-from ..services.storage import public_url
+from ..services.storage import public_url, save_proof_image
+from ..services.vision import verify_photo
 from ..models import (
     CommonRoutine,
     CommonRoutineTask,
@@ -21,6 +23,7 @@ from ..models import (
     Friend as FriendModel,
     LateTaskPass,
     Profile,
+    Proof,
     Routine,
     Task,
     TaskCompletion,
@@ -33,6 +36,7 @@ from ..schemas import (
     DuelCreate,
     DuelOut,
     DuelPlayerOut,
+    DuelProofOut,
     DuelTaskComplete,
     DuelTaskOut,
     FriendOut,
@@ -45,15 +49,20 @@ from ..schemas import (
 router = APIRouter(prefix="/friends", tags=["friends"])
 
 LATE_PASS_COST = 1000
+DUEL_WIN_COINS = 200
+DUEL_PROOF_ELO_BONUS = 50
+MAX_PROOF_BYTES = 8 * 1024 * 1024
 
 
 # --------------------------------------------------------------------------- #
 # Helpers
 # --------------------------------------------------------------------------- #
 def _get_profile_by_username(db: Session, username: str) -> Profile:
+    # Usernames are unique case-insensitively in practice, so a friend request
+    # typed as "alice" must find the account stored as "Alice".
     profile = (
         db.query(Profile)
-        .filter(Profile.username == username.strip())
+        .filter(func.lower(Profile.username) == username.strip().lower())
         .one_or_none()
     )
     if not profile:
@@ -118,6 +127,30 @@ def search_users(
         .limit(20)
         .all()
     )
+
+    # Tell the UI who is already a friend or has a pending request, so the
+    # "Add friend" button is never offered for a pair that already exists.
+    accepted: set[str] = set()
+    sent: set[str] = set()
+    received: set[str] = set()
+    for row in db.query(FriendModel).filter(
+        (FriendModel.user_id == profile.id) | (FriendModel.friend_id == profile.id)
+    ).all():
+        other_id = row.friend_id if row.user_id == profile.id else row.user_id
+        if row.status == "accepted":
+            accepted.add(other_id)
+        elif row.status == "pending":
+            (sent if row.user_id == profile.id else received).add(other_id)
+
+    def relationship(user_id: str) -> str:
+        if user_id in accepted:
+            return "friends"
+        if user_id in sent:
+            return "request_sent"
+        if user_id in received:
+            return "request_received"
+        return "none"
+
     return [
         {
             "id": row.id,
@@ -125,6 +158,7 @@ def search_users(
             "avatar_slug": row.avatar_slug,
             "avatar_url": public_url(row.avatar_path) if row.avatar_path else None,
             "elo": row.elo,
+            "relationship": relationship(row.id),
         }
         for row in rows
     ]
@@ -243,7 +277,7 @@ def list_friends(
     return friends
 
 
-@router.delete("/friends/{friend_id}")
+@router.delete("/{friend_id}")
 def remove_friend(
     friend_id: str,
     profile: Profile = Depends(get_current_profile),
@@ -394,7 +428,9 @@ def create_duel(
     if routine.creator_id != profile.id and routine.friend_id != profile.id:
         raise HTTPException(status_code=403, detail="You are not part of this common routine.")
 
-    opponent_id = payload.opponent_id
+    opponent_id = payload.opponent_id or (
+        routine.friend_id if routine.creator_id == profile.id else routine.creator_id
+    )
     if opponent_id not in (routine.creator_id, routine.friend_id):
         raise HTTPException(status_code=403, detail="Opponent must be part of this common routine.")
     if opponent_id == profile.id:
@@ -416,11 +452,15 @@ def create_duel(
     if opponent_id != opponent_id_actual:
         raise HTTPException(status_code=400, detail="Invalid opponent for this common routine.")
 
+    now = datetime.now(timezone.utc)
     duel = Duel(
         common_routine_id=routine.id,
         challenger_id=challenger_id,
         opponent_id=opponent_id_actual,
-        status="waiting",
+        # A duel starts itself: both players can tick tasks at once, so nobody
+        # has to wait for the other side to press "Start".
+        status="active",
+        started_at=now,
     )
     db.add(duel)
     db.flush()
@@ -428,8 +468,16 @@ def create_duel(
     for task in routine.tasks:
         db.add(DuelTask(duel_id=duel.id, title=task.title, scheduled_time=task.scheduled_time, position=task.position))
 
-    db.add(DuelPlayer(duel_id=duel.id, user_id=challenger_id, joined_at=datetime.now(timezone.utc)))
-    db.add(DuelPlayer(duel_id=duel.id, user_id=opponent_id_actual, joined_at=datetime.now(timezone.utc)))
+    for player_id in (challenger_id, opponent_id_actual):
+        player_profile = db.get(Profile, player_id)
+        db.add(
+            DuelPlayer(
+                duel_id=duel.id,
+                user_id=player_id,
+                elo_before=player_profile.elo if player_profile else 100,
+                joined_at=now,
+            )
+        )
 
     db.commit()
     db.refresh(duel)
@@ -464,20 +512,73 @@ def read_duel(
     return _serialize_duel(db, duel, profile.id)
 
 
-@router.post("/duels/{duel_id}/complete")
+def _get_duel_for(db: Session, duel_id: int, profile: Profile) -> Duel:
+    duel = db.get(Duel, duel_id)
+    if not duel:
+        raise HTTPException(status_code=404, detail="Duel not found.")
+    if duel.challenger_id != profile.id and duel.opponent_id != profile.id:
+        raise HTTPException(status_code=403, detail="You are not part of this duel.")
+    return duel
+
+
+def _duel_completions(db: Session, duel: Duel, user_id: str) -> list[DuelTaskCompletion]:
+    """Completions inside this duel only (never another duel's rows)."""
+    return (
+        db.query(DuelTaskCompletion)
+        .join(DuelTask, DuelTask.id == DuelTaskCompletion.duel_task_id)
+        .filter(DuelTask.duel_id == duel.id, DuelTaskCompletion.user_id == user_id)
+        .all()
+    )
+
+
+def _record_duel_completion(
+    db: Session,
+    duel: Duel,
+    task: DuelTask,
+    profile: Profile,
+    local_time: str | None,
+    *,
+    verified: bool = False,
+    proof_id: int | None = None,
+) -> DuelTaskCompletion:
+    """Store one tick, then finish the duel as soon as the list is complete."""
+    actual_time = local_time or datetime.now(timezone.utc).strftime("%H:%M")
+    on_time, difference, elo_delta = timing_reward(task.scheduled_time or "09:00", actual_time)
+
+    completion = DuelTaskCompletion(
+        duel_task_id=task.id,
+        user_id=profile.id,
+        local_time=actual_time,
+        on_time=on_time,
+        time_delta_minutes=difference,
+        elo_delta=elo_delta,
+        verified=verified,
+        proof_id=proof_id,
+    )
+    db.add(completion)
+    db.flush()
+
+    total = len(duel.tasks)
+    done = len({c.duel_task_id for c in _duel_completions(db, duel, profile.id)})
+    if total and done >= total:
+        _finalize_duel(db, duel, profile.id)
+    return completion
+
+
+@router.post("/duels/{duel_id}/complete", response_model=DuelOut)
 def complete_duel_task(
     duel_id: int,
     payload: DuelTaskComplete,
     profile: Profile = Depends(get_current_profile),
     db: Session = Depends(get_db),
 ) -> dict:
-    duel = db.get(Duel, duel_id)
-    if not duel:
-        raise HTTPException(status_code=404, detail="Duel not found.")
-    if duel.challenger_id != profile.id and duel.opponent_id != profile.id:
-        raise HTTPException(status_code=403, detail="You are not part of this duel.")
-    if duel.status != "active":
-        raise HTTPException(status_code=409, detail="The duel is not active yet.")
+    duel = _get_duel_for(db, duel_id, profile)
+    if duel.status == "finished":
+        raise HTTPException(status_code=409, detail="This duel is already finished.")
+    if duel.status == "waiting":
+        # Older rows were created before duels started themselves.
+        duel.status = "active"
+        duel.started_at = duel.started_at or datetime.now(timezone.utc)
 
     task = db.get(DuelTask, payload.duel_task_id)
     if not task or task.duel_id != duel.id:
@@ -491,50 +592,114 @@ def complete_duel_task(
     if existing:
         raise HTTPException(status_code=400, detail="Already completed this task in this duel.")
 
-    scheduled_time = task.scheduled_time or "09:00"
-    actual_time = payload.local_time or datetime.now(timezone.utc).strftime("%H:%M")
-    on_time, difference, elo_delta = timing_reward(scheduled_time, actual_time)
-
-    db.add(
-        DuelTaskCompletion(
-            duel_task_id=task.id,
-            user_id=profile.id,
-            local_time=actual_time,
-            on_time=on_time,
-            time_delta_minutes=difference,
-            elo_delta=elo_delta,
-        )
-    )
-
-    player = next((p for p in duel.players if p.user_id == profile.id), None)
-    if player:
-        player.finished_at = datetime.now(timezone.utc)
-
-    # Check if both players finished all tasks
-    all_tasks = [t.id for t in duel.tasks]
-    completed_me = {
-        c.duel_task_id
-        for c in db.query(DuelTaskCompletion)
-        .filter(DuelTaskCompletion.user_id == profile.id)
-        .all()
-    }
-    opponent_id = duel.opponent_id if duel.challenger_id == profile.id else duel.challenger_id
-    completed_opponent = {
-        c.duel_task_id
-        for c in db.query(DuelTaskCompletion)
-        .filter(DuelTaskCompletion.user_id == opponent_id)
-        .all()
-    }
-
-    both_finished = set(all_tasks) <= completed_me and set(all_tasks) <= completed_opponent
-    if both_finished:
-        duel.status = "finished"
-        duel.finished_at = datetime.now(timezone.utc)
-        _finalize_duel(db, duel)
-
+    _record_duel_completion(db, duel, task, profile, payload.local_time)
     db.commit()
     db.refresh(duel)
     return _serialize_duel(db, duel, profile.id)
+
+
+@router.post("/duels/{duel_id}/tasks/{duel_task_id}/proof", response_model=DuelProofOut)
+async def verify_duel_task_proof(
+    duel_id: int,
+    duel_task_id: int,
+    file: UploadFile = File(...),
+    note: str | None = Form(default=None),
+    local_time: str | None = Form(default=None),
+    profile: Profile = Depends(get_current_profile),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Check a photo for a duel task. An approved photo ticks the task and
+    pays a flat +50 ELO proof bonus on top of the timing reward."""
+    duel = _get_duel_for(db, duel_id, profile)
+    if duel.status == "finished":
+        raise HTTPException(status_code=409, detail="This duel is already finished.")
+
+    task = db.get(DuelTask, duel_task_id)
+    if not task or task.duel_id != duel.id:
+        raise HTTPException(status_code=404, detail="Duel task not found.")
+
+    existing = (
+        db.query(DuelTaskCompletion)
+        .filter(DuelTaskCompletion.duel_task_id == task.id, DuelTaskCompletion.user_id == profile.id)
+        .one_or_none()
+    )
+    if existing:
+        raise HTTPException(status_code=400, detail="You already completed this task in this duel.")
+
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty.")
+    if len(data) > MAX_PROOF_BYTES:
+        raise HTTPException(status_code=400, detail="That image is larger than 8 MB. Try a smaller one.")
+
+    try:
+        image_path, mime = save_proof_image(data, profile.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    routine_name = duel.common_routine.name if duel.common_routine else None
+    result = verify_photo(
+        data,
+        claimed=task.title,
+        routine_name=routine_name,
+        content_type=mime,
+        extra=note.strip() if note else None,
+    )
+
+    proof = Proof(
+        user_id=profile.id,
+        duel_id=duel.id,
+        duel_task_id=task.id,
+        claimed=task.title[:200],
+        image_path=image_path,
+        status=result.status,
+        confidence=max(0.0, min(1.0, result.confidence)),
+        reason=result.reason[:380],
+        reviewer="auto",
+        reviewed_at=datetime.now(timezone.utc),
+    )
+    db.add(proof)
+    db.flush()
+
+    elo_awarded = 0
+    if result.status == "approved":
+        if duel.status == "waiting":
+            duel.status = "active"
+            duel.started_at = duel.started_at or datetime.now(timezone.utc)
+
+        _record_duel_completion(
+            db,
+            duel,
+            task,
+            profile,
+            local_time,
+            verified=True,
+            proof_id=proof.id,
+        )
+        applied_coins, applied_elo = apply_rewards(
+            db,
+            profile,
+            elo=DUEL_PROOF_ELO_BONUS,
+            reason=f"Duel photo verified: {task.title}",
+        )
+        elo_awarded = applied_elo
+        proof.coins_awarded = applied_coins
+
+    db.commit()
+    db.refresh(duel)
+    db.refresh(proof)
+
+    return {
+        "approved": result.status == "approved",
+        "status": result.status,
+        "reason": result.reason,
+        "confidence": round(proof.confidence, 3),
+        "elo_awarded": elo_awarded,
+        "image_url": public_url(proof.image_path),
+        "duel": _serialize_duel(db, duel, profile.id),
+    }
 
 
 @router.post("/duels/{duel_id}/start")
@@ -573,68 +738,52 @@ def _minutes(hhmm: str) -> int | None:
         return None
 
 
-def _finalize_duel(db: Session, duel: Duel) -> None:
-    """Calculate the duel winner and award ELO based on timing accuracy."""
-    players = duel.players
-    if len(players) != 2:
+def _finalize_duel(db: Session, duel: Duel, winner_id: str) -> None:
+    """End the duel: the first player to tick every task wins.
+
+    The winner gets 200 coins and 50-100 ELO depending on how close to schedule
+    they were. The other player keeps whatever ELO the timing of their own
+    check-ins already paid out.
+    """
+    if duel.status == "finished":
         return
 
-    p1, p2 = players[0], players[1]
-    prof1 = db.get(Profile, p1.user_id)
-    prof2 = db.get(Profile, p2.user_id)
+    now = datetime.now(timezone.utc)
+    duel.status = "finished"
+    duel.winner_id = winner_id
+    duel.finished_at = now
 
-    def player_stats(player: DuelPlayer) -> tuple[int, int, int]:
-        """(on_time_count, total_delta_minutes, total_elo_delta)"""
-        completions = (
-            db.query(DuelTaskCompletion)
-            .filter(DuelTaskCompletion.user_id == player.user_id)
-            .all()
-        )
-        on_time = sum(1 for c in completions if c.on_time)
-        total_delta = sum(c.time_delta_minutes for c in completions)
-        total_elo = sum(c.elo_delta for c in completions)
-        return on_time, total_delta, total_elo
+    for player in duel.players:
+        player.finished_at = player.finished_at or now
 
-    on1, delta1, elo1 = player_stats(p1)
-    on2, delta2, elo2 = player_stats(p2)
+    winner_player = next((p for p in duel.players if p.user_id == winner_id), None)
+    winner_profile = db.get(Profile, winner_id) if winner_player else None
+    if winner_player is None or winner_profile is None:
+        return
 
-    # Winner: more on-time tasks wins; tie-break by smaller total delta
-    if on1 > on2:
-        winner_id = p1.user_id
-    elif on2 > on1:
-        winner_id = p2.user_id
-    elif delta1 < delta2:
-        winner_id = p1.user_id
-    elif delta2 < delta1:
-        winner_id = p2.user_id
-    else:
-        winner_id = None  # tie
+    completions = _duel_completions(db, duel, winner_id)
+    average_delta = (
+        sum(c.time_delta_minutes for c in completions) / len(completions)
+        if completions
+        else 0.0
+    )
+    base_elo = max(50, min(100, 100 - int(average_delta)))
+    apply_rewards(
+        db,
+        winner_profile,
+        coins=DUEL_WIN_COINS,
+        elo=base_elo,
+        reason=f"Duel win: {duel.id}",
+    )
+    winner_player.elo_delta = base_elo
+    winner_player.elo_after = winner_profile.elo
+    winner_player.coins_won = DUEL_WIN_COINS
 
-    # ELO gain: 50-100 based on accuracy (average delta across both players)
-    avg_delta = (delta1 + delta2) / 2 if (delta1 + delta2) > 0 else 0
-    base_elo = max(50, min(100, 100 - int(avg_delta)))
-    if winner_id:
-        winner_player = p1 if p1.user_id == winner_id else p2
-        loser_player = p2 if p1.user_id == winner_id else p1
-        winner_profile = db.get(Profile, winner_id)
-        apply_rewards(db, winner_profile, coins=200, elo=base_elo, reason=f"Duel win: {duel.id}")
-        winner_player.elo_delta = base_elo
-        winner_player.elo_after = winner_profile.elo
-        winner_player.coins_won = 200
-        winner_player.finished_at = datetime.now(timezone.utc)
+    for player in duel.players:
+        if player.elo_after is None:
+            other = db.get(Profile, player.user_id)
+            player.elo_after = other.elo if other else player.elo_before
 
-        loser_player.elo_delta = 0
-        loser_player.coins_won = 0
-        loser_player.finished_at = datetime.now(timezone.utc)
-
-        duel.winner_id = winner_id
-    else:
-        p1.elo_delta = 0
-        p2.elo_delta = 0
-        p1.finished_at = datetime.now(timezone.utc)
-        p2.finished_at = datetime.now(timezone.utc)
-
-    duel.finished_at = datetime.now(timezone.utc)
     db.commit()
 
 
@@ -666,6 +815,15 @@ def _serialize_common_routine(db: Session, routine: CommonRoutine, viewer_id: st
 
 
 def _serialize_duel(db: Session, duel: Duel, viewer_id: str) -> dict:
+    proofs = (
+        db.query(Proof)
+        .filter(Proof.duel_id == duel.id, Proof.user_id == viewer_id)
+        .order_by(Proof.created_at.asc())
+        .all()
+    )
+    proof_status = {p.duel_task_id: p.status for p in proofs}
+    proof_reason = {p.duel_task_id: p.reason for p in proofs}
+
     tasks = []
     for task in sorted(duel.tasks, key=lambda x: x.position):
         me_done = any(c.user_id == viewer_id for c in task.completions)
@@ -678,6 +836,16 @@ def _serialize_duel(db: Session, duel: Duel, viewer_id: str) -> dict:
                 "position": task.position,
                 "completed_by_me": me_done,
                 "completed_by_opponent": opp_done,
+                "verified_by_me": any(
+                    c.user_id == viewer_id and c.verified for c in task.completions
+                ),
+                "verified_by_opponent": any(
+                    c.user_id != viewer_id and c.verified for c in task.completions
+                ),
+                "proof_status": proof_status.get(task.id)
+                if not me_done
+                else ("approved" if any(c.user_id == viewer_id and c.verified for c in task.completions) else None),
+                "proof_reason": proof_reason.get(task.id) if not me_done else None,
             }
         )
 
@@ -714,4 +882,8 @@ def _serialize_duel(db: Session, duel: Duel, viewer_id: str) -> dict:
         "tasks": tasks,
         "players": players,
         "you_won": duel.winner_id == viewer_id,
+        "total_tasks": len(duel.tasks),
+        "my_progress": sum(1 for t in tasks if t["completed_by_me"]),
+        "opponent_progress": sum(1 for t in tasks if t["completed_by_opponent"]),
+        "my_finished": any(p["is_you"] and p["finished_at"] for p in players),
     }

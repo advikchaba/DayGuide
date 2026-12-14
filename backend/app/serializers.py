@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date
 
+from sqlalchemy import Date, cast, func
 from sqlalchemy.orm import Session
+
+from .config import settings
 
 from .economy import completed_task_ids, rank_for, routine_progress, today
 from .models import Match, MatchPlayer, PerfectDay, Profile, Proof, Routine, Task
-from .services.routines import first_started_routine, task_schedule_key
+from .services.routines import (
+    WEEKDAY_LABELS,
+    first_started_routine,
+    parse_days_of_week,
+    routine_runs_on,
+    task_schedule_key,
+)
 from .services.storage import public_url
 
 
@@ -23,16 +32,18 @@ def _today_proof_status(
         return {}
 
     day = day or today()
-    start = datetime.combine(day, time.min, tzinfo=timezone.utc)
-    end = start + timedelta(days=1)
+    # Compare on the stored calendar day: SQLite keeps naive timestamps, so a
+    # timezone-aware range comparison silently matches nothing there.
+    proof_day = (
+        func.date(Proof.created_at) if settings.is_sqlite else cast(Proof.created_at, Date)
+    )
 
     rows = (
         db.query(Proof)
         .filter(
             Proof.user_id == user_id,
             Proof.task_id.in_(task_ids),
-            Proof.created_at >= start,
-            Proof.created_at < end,
+            proof_day == day,
         )
         .order_by(Proof.created_at.asc())
         .all()
@@ -79,11 +90,22 @@ def serialize_routine(
     )
     started = first_started_routine(db, user_id, day)
     locked_today = bool(started and started[0] != routine.id)
+    weekday_days = parse_days_of_week(getattr(routine, "days_of_week", ""))
+    if routine.special_on is not None:
+        schedule_label = f"Special day: {routine.special_on.isoformat()}"
+    elif weekday_days:
+        schedule_label = ", ".join(WEEKDAY_LABELS[day - 1] for day in sorted(weekday_days))
+    else:
+        schedule_label = "Every day"
     return {
         "id": routine.id,
         "name": routine.name,
         "emoji": routine.emoji,
         "created_at": routine.created_at.isoformat(),
+        "days_of_week": getattr(routine, "days_of_week", "") or "",
+        "special_on": routine.special_on.isoformat() if routine.special_on else None,
+        "active_today": routine_runs_on(routine, day),
+        "schedule_label": schedule_label,
         "tasks": [serialize_task(task, done_ids, statuses) for task in ordered_tasks],
         "total": progress["total"],
         "done": progress["done"],

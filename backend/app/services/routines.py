@@ -36,6 +36,51 @@ def _clock_gap_minutes(first: str, second: str) -> int | None:
     return min(difference, _MINUTES_PER_DAY - difference)
 
 
+WEEKDAY_LABELS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def parse_days_of_week(value: str | None) -> set[int]:
+    """Read a stored ``"1,3,5"`` weekday list into ISO weekday numbers (1-7)."""
+    if not value:
+        return set()
+    days: set[int] = set()
+    for part in str(value).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            day = int(part)
+        except ValueError:
+            continue
+        if 1 <= day <= 7:
+            days.add(day)
+    return days
+
+
+def normalize_days_of_week(days: list[int] | str | None) -> str:
+    """Store weekdays in one canonical form so two equal sets compare equal."""
+    if isinstance(days, str):
+        parsed = parse_days_of_week(days)
+    else:
+        parsed = {int(day) for day in (days or []) if 1 <= int(day) <= 7}
+    return ",".join(str(day) for day in sorted(parsed))
+
+
+def routine_runs_on(routine: Routine, day: date) -> bool:
+    """True when this routine belongs to ``day``.
+
+    A special-day routine runs only on its exact date. A weekday routine runs
+    on the listed ISO weekdays. An empty weekday list means every day, which is
+    how routines created before scheduling existed keep behaving.
+    """
+    if routine.special_on is not None:
+        return routine.special_on == day
+    days = parse_days_of_week(getattr(routine, "days_of_week", ""))
+    if not days:
+        return True
+    return day.isoweekday() in days
+
+
 def task_schedule_key(task: Task) -> tuple[int, int, int]:
     """Chronological key used by both the checklist UI and completion guard.
 

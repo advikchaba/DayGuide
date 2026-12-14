@@ -2,16 +2,26 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import Date, cast, func
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_profile
+from ..config import settings
 from ..database import get_db
 from ..economy import today
-from ..models import PerfectDay, Profile, Routine, TaskCompletion
+from ..models import (
+    DuelTaskCompletion,
+    PerfectDay,
+    Profile,
+    Proof,
+    Routine,
+    Task,
+    TaskCompletion,
+)
 
 router = APIRouter(tags=["reports"])
 
@@ -238,6 +248,177 @@ def build_report(
         "best_day": _best_day(daily),
         "streak": profile.streak,
         "best_streak": profile.best_streak,
+    }
+
+
+def _day_expr(column):
+    """Expression that yields the stored calendar day on both dialects.
+
+    ``CAST(x AS DATE)`` returns the year as an integer on SQLite, so local dev
+    needs ``date(x)`` instead. Postgres uses the proper DATE cast.
+    """
+    return func.date(column) if settings.is_sqlite else cast(column, Date)
+
+
+def _calendar_key(value: object) -> date | None:
+    """Normalise the grouped day key; SQLite returns ``cast(...)`` as text."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value[:10])
+        except ValueError:
+            return None
+    return None
+
+
+@router.get("/reports/calendar")
+def read_calendar(
+    month: str | None = Query(default=None, description="YYYY-MM, defaults to the current month"),
+    local_date: date | None = Query(default=None),
+    profile: Profile = Depends(get_current_profile),
+    db: Session = Depends(get_db),
+) -> dict:
+    """One month of history for the calendar page.
+
+    Each day answers "did I use the app, did I finish a routine, and what did I
+    earn". Days with no activity still come back so the grid is complete.
+    """
+    reference = local_date or today()
+    if month:
+        try:
+            year_text, month_text = month.split("-")
+            first = date(int(year_text), int(month_text), 1)
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=400, detail="Use a month in the form YYYY-MM.") from None
+    else:
+        first = reference.replace(day=1)
+
+    next_month = date(first.year + (1 if first.month == 12 else 0), 1 if first.month == 12 else first.month + 1, 1)
+    last = next_month - timedelta(days=1)
+
+    completions = (
+        db.query(TaskCompletion, Routine.name)
+        .join(Task, Task.id == TaskCompletion.task_id)
+        .join(Routine, Routine.id == Task.routine_id)
+        .filter(
+            TaskCompletion.user_id == profile.id,
+            TaskCompletion.done_on >= first,
+            TaskCompletion.done_on <= last,
+        )
+        .all()
+    )
+    perfect_days = (
+        db.query(PerfectDay, Routine.name)
+        .join(Routine, Routine.id == PerfectDay.routine_id)
+        .filter(
+            PerfectDay.user_id == profile.id,
+            PerfectDay.done_on >= first,
+            PerfectDay.done_on <= last,
+        )
+        .all()
+    )
+    # ``cast(..., Date)`` groups on the stored calendar day and works on both
+    # SQLite (local dev) and Postgres (production).
+    proof_date = _day_expr(Proof.created_at)
+    proof_days = (
+        db.query(proof_date, func.count(Proof.id))
+        .filter(
+            Proof.user_id == profile.id,
+            Proof.status == "approved",
+            proof_date >= first,
+            proof_date <= last,
+        )
+        .group_by(proof_date)
+        .all()
+    )
+    duel_date = _day_expr(DuelTaskCompletion.completed_at)
+    duel_days = (
+        db.query(duel_date, func.count(DuelTaskCompletion.id))
+        .filter(
+            DuelTaskCompletion.user_id == profile.id,
+            duel_date >= first,
+            duel_date <= last,
+        )
+        .group_by(duel_date)
+        .all()
+    )
+
+    days: dict[date, dict] = {}
+    for offset in range((last - first).days + 1):
+        day = first + timedelta(days=offset)
+        days[day] = {
+            "date": day.isoformat(),
+            "day": day.day,
+            "weekday": day.strftime("%a"),
+            "iso_weekday": day.isoweekday(),
+            "tasks": 0,
+            "on_time": 0,
+            "late": 0,
+            "perfect": 0,
+            "coins": 0,
+            "elo": 0,
+            "proofs": 0,
+            "duel_tasks": 0,
+            "active": False,
+            "perfect_routines": [],
+            "routine_tasks": {},
+        }
+
+    for completion, routine_name in completions:
+        row = days.get(completion.done_on)
+        if row is None:
+            continue
+        row["tasks"] += 1
+        row["on_time"] += 1 if completion.on_time else 0
+        row["late"] += 0 if completion.on_time else 1
+        row["coins"] += completion.coins_awarded
+        row["elo"] += completion.elo_awarded
+        row["routine_tasks"][routine_name] = row["routine_tasks"].get(routine_name, 0) + 1
+
+    for perfect, routine_name in perfect_days:
+        row = days.get(perfect.done_on)
+        if row is None:
+            continue
+        row["perfect"] += 1
+        row["coins"] += perfect.coins_awarded
+        row["elo"] += perfect.elo_awarded
+        if routine_name not in row["perfect_routines"]:
+            row["perfect_routines"].append(routine_name)
+
+    for day_value, count in proof_days:
+        row = days.get(_calendar_key(day_value))
+        if row is not None:
+            row["proofs"] += count
+
+    for day_value, count in duel_days:
+        row = days.get(_calendar_key(day_value))
+        if row is not None:
+            row["duel_tasks"] += count
+
+    for row in days.values():
+        row["active"] = bool(row["tasks"] or row["perfect"] or row["proofs"] or row["duel_tasks"])
+
+    day_rows = list(days.values())
+    active_days = [row for row in day_rows if row["active"]]
+    return {
+        "month": f"{first.year:04d}-{first.month:02d}",
+        "label": first.strftime("%B %Y"),
+        "start": first.isoformat(),
+        "end": last.isoformat(),
+        "first_weekday": first.isoweekday(),
+        "days": day_rows,
+        "summary": {
+            "active_days": len(active_days),
+            "tasks": sum(row["tasks"] for row in day_rows),
+            "perfect_routines": sum(row["perfect"] for row in day_rows),
+            "coins": sum(row["coins"] for row in day_rows),
+            "elo": sum(row["elo"] for row in day_rows),
+            "proofs": sum(row["proofs"] for row in day_rows),
+            "duel_tasks": sum(row["duel_tasks"] for row in day_rows),
+        },
     }
 
 

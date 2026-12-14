@@ -58,6 +58,10 @@ export interface Routine {
   locked_today: boolean
   locked_by_routine_id: number | null
   locked_by_routine: string | null
+  days_of_week: string
+  special_on: string | null
+  active_today: boolean
+  schedule_label: string
 }
 
 export interface Reward {
@@ -212,6 +216,7 @@ export interface FriendSearchResult {
   avatar_slug: string
   avatar_url: string | null
   elo: number
+  relationship: 'none' | 'friends' | 'request_sent' | 'request_received'
 }
 
 export interface FriendRequest {
@@ -273,6 +278,10 @@ export interface DuelTask {
   position: number
   completed_by_me: boolean
   completed_by_opponent: boolean
+  verified_by_me: boolean
+  verified_by_opponent: boolean
+  proof_status: 'pending' | 'approved' | 'rejected' | null
+  proof_reason: string | null
 }
 
 export interface DuelPlayer {
@@ -303,6 +312,20 @@ export interface Duel {
   tasks: DuelTask[]
   players: DuelPlayer[]
   you_won: boolean
+  total_tasks: number
+  my_progress: number
+  opponent_progress: number
+  my_finished: boolean
+}
+
+export interface DuelProofResult {
+  approved: boolean
+  status: 'pending' | 'approved' | 'rejected'
+  reason: string
+  confidence: number
+  elo_awarded: number
+  image_url: string | null
+  duel: Duel
 }
 
 export interface LatePassOption {
@@ -387,6 +410,45 @@ export interface ReportPayload {
   best_day: ReportBestDay | null
   streak: number
   best_streak: number
+}
+
+// --------------------------------------------------------------------------- #
+// Calendar
+// --------------------------------------------------------------------------- #
+export interface CalendarDay {
+  date: string
+  day: number
+  weekday: string
+  iso_weekday: number
+  tasks: number
+  on_time: number
+  late: number
+  perfect: number
+  coins: number
+  elo: number
+  proofs: number
+  duel_tasks: number
+  active: boolean
+  perfect_routines: string[]
+  routine_tasks: Record<string, number>
+}
+
+export interface CalendarMonth {
+  month: string
+  label: string
+  start: string
+  end: string
+  first_weekday: number
+  days: CalendarDay[]
+  summary: {
+    active_days: number
+    tasks: number
+    perfect_routines: number
+    coins: number
+    elo: number
+    proofs: number
+    duel_tasks: number
+  }
 }
 
 export const RANK_TIERS: RankInfo[] = [

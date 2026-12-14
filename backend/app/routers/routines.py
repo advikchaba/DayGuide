@@ -28,6 +28,8 @@ from ..services.routines import (
     ensure_task_spacing,
     get_owned_routine,
     get_owned_task,
+    normalize_days_of_week,
+    routine_runs_on,
 )
 
 router = APIRouter(tags=["routines"])
@@ -52,6 +54,7 @@ def _local_time(payload: CompletionIn | None) -> str:
 @router.get("/routines")
 def list_routines(
     local_date: date | None = Query(default=None),
+    active_only: bool = Query(default=False),
     profile: Profile = Depends(get_current_profile),
     db: Session = Depends(get_db),
 ) -> list[dict]:
@@ -62,12 +65,15 @@ def list_routines(
         .all()
     )
     day = local_date or today()
+    if active_only:
+        routines = [routine for routine in routines if routine_runs_on(routine, day)]
     return [serialize_routine(db, routine, profile.id, day) for routine in routines]
 
 
 @router.post("/routines", status_code=status.HTTP_201_CREATED)
 def create_routine(
     payload: RoutineIn,
+    local_date: date | None = Query(default=None),
     profile: Profile = Depends(get_current_profile),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -76,7 +82,13 @@ def create_routine(
 
     ensure_task_spacing(db, profile.id, payload.tasks)
 
-    routine = Routine(user_id=profile.id, name=payload.name.strip(), emoji=payload.emoji or "")
+    routine = Routine(
+        user_id=profile.id,
+        name=payload.name.strip(),
+        emoji=payload.emoji or "",
+        days_of_week=normalize_days_of_week(payload.days_of_week),
+        special_on=payload.special_on,
+    )
     db.add(routine)
     db.flush()
 
@@ -94,13 +106,14 @@ def create_routine(
         )
     db.commit()
     db.refresh(routine)
-    return serialize_routine(db, routine, profile.id)
+    return serialize_routine(db, routine, profile.id, local_date or today())
 
 
 @router.patch("/routines/{routine_id}")
 def update_routine(
     routine_id: int,
     payload: RoutineUpdate,
+    local_date: date | None = Query(default=None),
     profile: Profile = Depends(get_current_profile),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -109,6 +122,12 @@ def update_routine(
         routine.name = payload.name.strip()
     if payload.emoji is not None:
         routine.emoji = payload.emoji
+    if payload.days_of_week is not None:
+        routine.days_of_week = normalize_days_of_week(payload.days_of_week)
+    if payload.clear_special_on:
+        routine.special_on = None
+    elif payload.special_on is not None:
+        routine.special_on = payload.special_on
     db.commit()
     db.refresh(routine)
     return serialize_routine(db, routine, profile.id)
@@ -229,6 +248,9 @@ def auto_check_missed_tasks(
     )
     tasks = []
     for routine in routines:
+        # A routine that is not scheduled today must never be penalised.
+        if not routine_runs_on(routine, day):
+            continue
         for task in routine.tasks:
             tasks.append(task)
 

@@ -107,15 +107,24 @@ class TaskOut(BaseModel):
     proof_status: str | None = None
 
 
+WEEKDAY_PATTERN = r"^([1-7](,[1-7])*)?$"
+
+
 class RoutineIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     emoji: str = Field(default="", max_length=8)
     tasks: list[TaskIn] = Field(default_factory=list, max_length=40)
+    # ISO weekdays (1 = Monday). Empty means every day.
+    days_of_week: str = Field(default="", pattern=WEEKDAY_PATTERN)
+    special_on: date | None = None
 
 
 class RoutineUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     emoji: str | None = Field(default=None, max_length=8)
+    days_of_week: str | None = Field(default=None, pattern=WEEKDAY_PATTERN)
+    special_on: date | None = None
+    clear_special_on: bool = False
 
 
 class RoutineOut(BaseModel):
@@ -128,6 +137,10 @@ class RoutineOut(BaseModel):
     done: int
     percent: float
     perfect_today: bool
+    days_of_week: str = ""
+    special_on: str | None = None
+    active_today: bool = True
+    schedule_label: str = "Every day"
 
 
 class RewardOut(BaseModel):
@@ -311,6 +324,8 @@ class FriendSearchOut(BaseModel):
     avatar_slug: str
     avatar_url: str | None = None
     elo: int
+    # none | friends | request_sent | request_received
+    relationship: str = "none"
 
 
 class FriendRequestOut(BaseModel):
@@ -379,11 +394,14 @@ class CommonRoutineOut(BaseModel):
     tasks: list[CommonRoutineTaskOut]
     creator_username: str | None = None
     friend_username: str | None = None
+    pending_delete: bool = False
+    delete_requested_by: str | None = None
 
 
 class DuelCreate(BaseModel):
     common_routine_id: int
-    opponent_id: str
+    # Optional: the API infers the other member of the common routine.
+    opponent_id: str | None = None
 
 
 class DuelTaskOut(BaseModel):
@@ -393,6 +411,10 @@ class DuelTaskOut(BaseModel):
     position: int
     completed_by_me: bool = False
     completed_by_opponent: bool = False
+    verified_by_me: bool = False
+    verified_by_opponent: bool = False
+    proof_status: str | None = None
+    proof_reason: str | None = None
 
 
 class DuelPlayerOut(BaseModel):
@@ -423,12 +445,26 @@ class DuelOut(BaseModel):
     tasks: list[DuelTaskOut]
     players: list[DuelPlayerOut]
     you_won: bool = False
+    total_tasks: int = 0
+    my_progress: int = 0
+    opponent_progress: int = 0
+    my_finished: bool = False
 
 
 class DuelTaskComplete(BaseModel):
     duel_task_id: int
     local_time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     local_date: date | None = None
+
+
+class DuelProofOut(BaseModel):
+    approved: bool
+    status: str
+    reason: str
+    confidence: float = 0.0
+    elo_awarded: int = 0
+    image_url: str | None = None
+    duel: "DuelOut"
 
 
 # --------------------------------------------------------------------------- #
@@ -462,3 +498,4 @@ class AdminDeleteUserRequest(BaseModel):
 
 TokenResponse.model_rebuild()
 ProofVerificationOut.model_rebuild()
+DuelProofOut.model_rebuild()

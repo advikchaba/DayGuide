@@ -97,6 +97,12 @@ class Routine(Base):
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     emoji: Mapped[str] = mapped_column(String(8), default="", nullable=False)
     is_ranked_ready: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # ISO weekdays the routine runs on ("1" = Monday ... "7" = Sunday).
+    # Empty means every day, which is how every routine created before this
+    # feature behaves.
+    days_of_week: Mapped[str] = mapped_column(String(20), default="", nullable=False)
+    # A one-off "special day" routine that only runs on this exact date.
+    special_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     owner: Mapped[Profile] = relationship(back_populates="routines")
@@ -200,6 +206,10 @@ class Proof(Base):
     match_id: Mapped[int | None] = mapped_column(ForeignKey("matches.id", ondelete="CASCADE"), nullable=True)
     match_task_id: Mapped[int | None] = mapped_column(
         ForeignKey("match_tasks.id", ondelete="CASCADE"), nullable=True
+    )
+    duel_id: Mapped[int | None] = mapped_column(ForeignKey("duels.id", ondelete="CASCADE"), nullable=True)
+    duel_task_id: Mapped[int | None] = mapped_column(
+        ForeignKey("duel_tasks.id", ondelete="CASCADE"), nullable=True
     )
     claimed: Mapped[str] = mapped_column(String(200), nullable=False)
     image_path: Mapped[str] = mapped_column(String(300), nullable=False)
@@ -404,6 +414,9 @@ class DuelTaskCompletion(Base):
     on_time: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     time_delta_minutes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     elo_delta: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # True when a photo proof was checked and approved for this task.
+    verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    proof_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     duel_task: Mapped[DuelTask] = relationship(back_populates="completions")
 

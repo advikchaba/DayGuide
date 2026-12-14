@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Avatar, Button, Card, EmptyState, Field, Modal, SectionTitle, Spinner } from '../components/ui'
+import { Avatar, Badge, Button, Card, EmptyState, Field, Modal, SectionTitle, Spinner } from '../components/ui'
 import { api, ApiError } from '../lib/api'
-import type { Friend, FriendRequest, FriendSearchResult, CommonRoutine, Duel } from '../lib/types'
+import type {
+  Friend,
+  FriendRequest,
+  FriendSearchResult,
+  CommonRoutine,
+  Duel,
+  DuelProofResult,
+} from '../lib/types'
 import { useAuth } from '../state/AuthContext'
 import { useToast } from '../state/ToastContext'
 
@@ -181,6 +188,35 @@ export function DuelPage() {
     }
   }
 
+  const handleDuelProof = async (duelId: number, taskId: number, file: File) => {
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      form.append('local_time', new Date().toTimeString().slice(0, 5))
+      const result = await api.upload<DuelProofResult>(`/friends/duels/${duelId}/tasks/${taskId}/proof`, form)
+      if (result.approved) {
+        push(`Photo verified! +${result.elo_awarded} ELO bonus.`, 'success')
+      } else if (result.status === 'pending') {
+        push(result.reason || 'Photo sent for review.', 'info')
+      } else {
+        push(result.reason || 'The photo did not match the task.', 'error')
+      }
+      await load()
+    } catch (error) {
+      push(error instanceof ApiError ? error.detail : 'Could not upload the photo.', 'error')
+    }
+  }
+
+  const handleRemoveFriend = async (friendUserId: string) => {
+    try {
+      await api.del(`/friends/${friendUserId}`)
+      push('Friend removed.', 'info')
+      await load()
+    } catch (error) {
+      push(error instanceof ApiError ? error.detail : 'Could not remove friend.', 'error')
+    }
+  }
+
 
 
   if (loading) {
@@ -224,9 +260,17 @@ export function DuelPage() {
                     <p className="text-xs text-muted">{user.elo} ELO</p>
                   </div>
                 </div>
-                <Button size="sm" onClick={() => handleSendRequest(user.username!)}>
-                  Add friend
-                </Button>
+                {user.relationship === 'friends' ? (
+                  <Badge tone="gold">Friends</Badge>
+                ) : user.relationship === 'request_sent' ? (
+                  <Badge tone="neutral">Request sent</Badge>
+                ) : user.relationship === 'request_received' ? (
+                  <Badge tone="neutral">Wants to add you</Badge>
+                ) : (
+                  <Button size="sm" onClick={() => handleSendRequest(user.username!)}>
+                    Add friend
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -282,6 +326,17 @@ export function DuelPage() {
                     <p className="text-xs text-muted">{friend.elo} ELO</p>
                   </div>
                 </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    void handleRemoveFriend(
+                      friend.user_id === profile?.id ? friend.friend_id : friend.user_id,
+                    )
+                  }
+                >
+                  Remove
+                </Button>
               </li>
             ))}
           </ul>
@@ -370,28 +425,54 @@ export function DuelPage() {
                       {duel.you_won ? ' · You won!' : ''}
                     </p>
                   </div>
-                  {duel.status === 'waiting' ? (
-                    <Button size="sm" onClick={() => void api.post(`/friends/duels/${duel.id}/start`)}>
-                      Start
-                    </Button>
-                  ) : null}
                 </div>
-                {duel.status === 'active' ? (
+                {duel.status !== 'finished' ? (
+                  <p className="text-xs font-bold text-muted">
+                    You {duel.my_progress}/{duel.total_tasks} · Opponent {duel.opponent_progress} /
+                    {duel.total_tasks}
+                  </p>
+                ) : null}
+                {duel.status === 'active' || duel.status === 'waiting' ? (
                   <ul className="space-y-1">
                     {duel.tasks.map((task) => (
-                      <li key={task.id} className="flex items-center justify-between text-sm">
-                        <span>
-                          {task.title} — {task.scheduled_time}
-                          {task.completed_by_me ? ' ✓' : ''}
-                        </span>
-                        {!task.completed_by_me ? (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => handleCompleteDuelTask(duel.id, task.id)}
-                          >
-                            Complete
-                          </Button>
+                      <li key={task.id} className="space-y-1 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            {task.title} — {task.scheduled_time}
+                            {task.completed_by_me ? ' ✓' : ''}
+                            {task.verified_by_me ? ' 📸 verified' : ''}
+                            {task.completed_by_opponent ? ' · opponent done' : ''}
+                          </span>
+                          {!task.completed_by_me ? (
+                            <span className="flex items-center gap-2">
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => handleCompleteDuelTask(duel.id, task.id)}
+                              >
+                                Complete
+                              </Button>
+                              <label className="focus-ring cursor-pointer rounded-lg bg-surface-2 px-3 py-1.5 text-xs font-bold">
+                                Photo proof (+50 ELO)
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  className="hidden"
+                                  onChange={(event) => {
+                                    const file = event.target.files?.[0]
+                                    if (file) void handleDuelProof(duel.id, task.id, file)
+                                    event.target.value = ''
+                                  }}
+                                />
+                              </label>
+                            </span>
+                          ) : null}
+                        </div>
+                        {task.proof_status === 'rejected' && task.proof_reason ? (
+                          <p className="text-xs text-red-400">Photo rejected: {task.proof_reason}</p>
+                        ) : null}
+                        {task.proof_status === 'pending' ? (
+                          <p className="text-xs text-amber-300">Photo is waiting for review.</p>
                         ) : null}
                       </li>
                     ))}

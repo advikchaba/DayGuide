@@ -83,7 +83,12 @@ export function RoutinePage() {
 
   const load = useCallback(async () => {
     try {
-      const data = await api.get<Routine[]>(`/routines?local_date=${localDateString()}`)
+      const all = await api.get<Routine[]>(`/routines?local_date=${localDateString()}`)
+      // Show the routines that belong to today. If none is scheduled for today
+      // (for example every routine runs on weekdays and today is Sunday), fall
+      // back to the full list so the page is never blank.
+      const todays = all.filter((routine) => routine.active_today !== false)
+      const data = todays.length > 0 ? todays : all
       setRoutines(data)
       setActiveId((current) =>
         current !== null && data.some((routine) => routine.id === current)
