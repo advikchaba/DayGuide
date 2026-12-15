@@ -132,8 +132,8 @@ def search_users(
     # Tell the UI who is already a friend or has a pending request, so the
     # "Add friend" button is never offered for a pair that already exists.
     accepted: set[str] = set()
-    sent: set[str] = set()
-    received: set[str] = set()
+    sent: dict[str, int] = {}
+    received: dict[str, int] = {}
     for row in db.query(FriendModel).filter(
         (FriendModel.user_id == profile.id) | (FriendModel.friend_id == profile.id)
     ).all():
@@ -141,7 +141,7 @@ def search_users(
         if row.status == "accepted":
             accepted.add(other_id)
         elif row.status == "pending":
-            (sent if row.user_id == profile.id else received).add(other_id)
+            (sent if row.user_id == profile.id else received)[other_id] = row.id
 
     def relationship(user_id: str) -> str:
         if user_id in accepted:
@@ -152,6 +152,9 @@ def search_users(
             return "request_received"
         return "none"
 
+    def request_id(user_id: str) -> int | None:
+        return received.get(user_id) or sent.get(user_id)
+
     return [
         {
             "id": row.id,
@@ -160,6 +163,7 @@ def search_users(
             "avatar_url": public_url(row.avatar_path) if row.avatar_path else None,
             "elo": row.elo,
             "relationship": relationship(row.id),
+            "request_id": request_id(row.id),
         }
         for row in rows
         if row.username

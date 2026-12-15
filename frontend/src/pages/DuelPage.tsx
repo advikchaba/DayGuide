@@ -119,6 +119,7 @@ export function DuelPage() {
       await api.post(`/friends/requests/${requestId}/accept`)
       push('Friend request accepted.', 'success')
       await load()
+      void runSearch(searchQuery)
     } catch (error) {
       push(error instanceof ApiError ? error.detail : 'Could not accept request.', 'error')
     }
@@ -129,6 +130,7 @@ export function DuelPage() {
       await api.post(`/friends/requests/${requestId}/decline`)
       push('Friend request declined.', 'info')
       await load()
+      void runSearch(searchQuery)
     } catch (error) {
       push(error instanceof ApiError ? error.detail : 'Could not decline request.', 'error')
     }
@@ -295,8 +297,26 @@ export function DuelPage() {
                   <Badge tone="gold">Friends</Badge>
                 ) : user.relationship === 'request_sent' ? (
                   <Badge tone="neutral">Request sent</Badge>
-                ) : user.relationship === 'request_received' ? (
-                  <Badge tone="neutral">Wants to add you</Badge>
+                ) : user.relationship === 'request_received' && user.request_id ? (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      title="Accept friend request"
+                      aria-label={`Accept friend request from @${user.username}`}
+                      onClick={() => void handleAccept(user.request_id!)}
+                    >
+                      ✓
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      title="Decline friend request"
+                      aria-label={`Decline friend request from @${user.username}`}
+                      onClick={() => void handleDecline(user.request_id!)}
+                    >
+                      ✕
+                    </Button>
+                  </div>
                 ) : (
                   <Button size="sm" onClick={() => handleSendRequest(user.username!)}>
                     Add friend
@@ -325,11 +345,22 @@ export function DuelPage() {
                   </div>
                 </div>
                 <div className="flex gap-2">
-                  <Button size="sm" onClick={() => handleAccept(req.id)}>
-                    Accept
+                  <Button
+                    size="sm"
+                    title="Accept friend request"
+                    aria-label={`Accept friend request from @${req.username ?? 'this user'}`}
+                    onClick={() => void handleAccept(req.id)}
+                  >
+                    ✓
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => handleDecline(req.id)}>
-                    Decline
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    title="Decline friend request"
+                    aria-label={`Decline friend request from @${req.username ?? 'this user'}`}
+                    onClick={() => void handleDecline(req.id)}
+                  >
+                    ✕
                   </Button>
                 </div>
               </li>

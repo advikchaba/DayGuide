@@ -326,6 +326,8 @@ class FriendSearchOut(BaseModel):
     elo: int
     # none | friends | request_sent | request_received
     relationship: str = "none"
+    # Set when a pending request exists, so the UI can accept or decline it.
+    request_id: int | None = None
 
 
 class FriendRequestOut(BaseModel):

@@ -217,6 +217,7 @@ export interface FriendSearchResult {
   avatar_url: string | null
   elo: number
   relationship: 'none' | 'friends' | 'request_sent' | 'request_received'
+  request_id?: number | null
 }
 
 export interface FriendRequest {
