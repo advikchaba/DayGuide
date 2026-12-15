@@ -116,17 +116,18 @@ def _serialize_friend(db: Session, row: FriendModel, viewer_id: str) -> dict:
 # --------------------------------------------------------------------------- #
 @router.get("/search", response_model=list[FriendSearchOut])
 def search_users(
-    q: str = Query(min_length=1, max_length=20),
+    q: str = Query(default="", max_length=20),
     profile: Profile = Depends(get_current_profile),
     db: Session = Depends(get_db),
 ) -> list[dict]:
-    rows = (
-        db.query(Profile)
-        .filter(Profile.username.ilike(f"%{q.strip()}%"))
-        .filter(Profile.id != profile.id)
-        .limit(20)
-        .all()
-    )
+    query = db.query(Profile).filter(Profile.id != profile.id)
+    term = q.strip()
+    if term:
+        query = query.filter(Profile.username.ilike(f"%{term}%"))
+    else:
+        # Empty query: suggest active users so the search box is never blank.
+        query = query.order_by(Profile.elo.desc())
+    rows = query.limit(20).all()
 
     # Tell the UI who is already a friend or has a pending request, so the
     # "Add friend" button is never offered for a pair that already exists.
@@ -161,6 +162,7 @@ def search_users(
             "relationship": relationship(row.id),
         }
         for row in rows
+        if row.username
     ]
 
 

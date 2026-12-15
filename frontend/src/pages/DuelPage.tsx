@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Avatar, Badge, Button, Card, EmptyState, Field, Modal, SectionTitle, Spinner } from '../components/ui'
 import { api, ApiError } from '../lib/api'
 import type {
@@ -19,6 +19,8 @@ export function DuelPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState<FriendSearchResult[]>([])
   const [searching, setSearching] = useState(false)
+  const [searched, setSearched] = useState(false)
+  const searchSeq = useRef(0)
 
   const [pendingRequests, setPendingRequests] = useState<FriendRequest[]>([])
   const [friends, setFriends] = useState<Friend[]>([])
@@ -71,24 +73,42 @@ export function DuelPage() {
     }
   }, [load])
 
-  const handleSearch = async () => {
-    if (!searchQuery.trim()) return
-    setSearching(true)
-    try {
-      const results = await api.get<FriendSearchResult[]>(`/friends/search?q=${encodeURIComponent(searchQuery.trim())}`)
-      setSearchResults(results)
-    } catch (error) {
-      push(error instanceof ApiError ? error.detail : 'Search failed.', 'error')
-    } finally {
-      setSearching(false)
-    }
-  }
+  const runSearch = useCallback(
+    async (rawTerm: string) => {
+      const term = rawTerm.trim()
+      const seq = ++searchSeq.current
+      setSearching(true)
+      try {
+        const results = await api.get<FriendSearchResult[]>(`/friends/search?q=${encodeURIComponent(term)}`)
+        if (seq !== searchSeq.current) return
+        setSearchResults(results)
+        setSearched(true)
+      } catch (error) {
+        if (seq !== searchSeq.current) return
+        push(error instanceof ApiError ? error.detail : 'Search failed.', 'error')
+      } finally {
+        if (seq === searchSeq.current) setSearching(false)
+      }
+    },
+    [push],
+  )
+
+  // Show suggestions while typing (and before typing): debounce so every key
+  // press does not fire a request.
+  useEffect(() => {
+    const timer = window.setTimeout(() => void runSearch(searchQuery), searchQuery ? 250 : 0)
+    return () => window.clearTimeout(timer)
+  }, [searchQuery, runSearch])
+
+  const handleSearch = () => void runSearch(searchQuery)
 
   const handleSendRequest = async (username: string) => {
     try {
       await api.post('/friends/request', { username })
       push(`Friend request sent to @${username}.`, 'success')
-      setSearchResults((prev) => prev.filter((r) => r.username !== username))
+      setSearchResults((prev) =>
+        prev.map((r) => (r.username === username ? { ...r, relationship: 'request_sent' } : r)),
+      )
     } catch (error) {
       push(error instanceof ApiError ? error.detail : 'Could not send request.', 'error')
     }
@@ -236,7 +256,8 @@ export function DuelPage() {
 
       {/* Search */}
       <Card className="space-y-3">
-        <h3 className="font-bold">Search users</h3>
+        <h3 className="font-bold">Find users</h3>
+        <p className="text-xs text-muted">Suggestions update as you type. Leave the box empty to see all users.</p>
         <div className="flex gap-2">
           <input
             value={searchQuery}
@@ -249,6 +270,16 @@ export function DuelPage() {
             Search
           </Button>
         </div>
+        {searching && searchResults.length === 0 ? (
+          <div className="flex justify-center py-3">
+            <Spinner />
+          </div>
+        ) : null}
+        {!searching && searched && searchResults.length === 0 ? (
+          <p className="text-sm text-muted">
+            {searchQuery.trim() ? `No users match "${searchQuery.trim()}".` : 'No other users yet. Invite a friend to sign up.'}
+          </p>
+        ) : null}
         {searchResults.length > 0 ? (
           <ul className="space-y-2">
             {searchResults.map((user) => (
