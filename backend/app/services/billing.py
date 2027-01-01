@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 
 from sqlalchemy.orm import Session
 
@@ -69,3 +70,25 @@ def plan_price(plan: str, region: str) -> tuple[int, str]:
 
 def find_coin_pack(slug: str) -> dict | None:
     return next((pack for pack in COIN_PACKS if pack["slug"] == slug), None)
+
+
+def inr_amount(amount: int, currency: str) -> int:
+    """UPI pays in rupees, so convert the small USD price to rupees."""
+    if currency == "INR":
+        return amount
+    return max(1, round(amount * 85))
+
+
+def upi_payment_link(upi_id: str, amount_inr: int, note: str) -> str | None:
+    """Build a ready-to-open UPI link on the server so the app never shows the UPI ID."""
+    payee = (upi_id or "").strip()
+    if not payee:
+        return None
+    params = {
+        "pa": payee,
+        "pn": "DayGuide",
+        "am": str(amount_inr),
+        "cu": "INR",
+        "tn": note[:50],
+    }
+    return "upi://pay?" + urlencode(params)

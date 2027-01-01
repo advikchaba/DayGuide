@@ -79,7 +79,8 @@ class Settings(BaseSettings):
     admin_emails: str = ""
 
     # --- Payments / subscription ------------------------------------------
-    upi_id: str = "9319203757@fam"
+    # Set UPI_ID in the server environment. It is never sent to the browser.
+    upi_id: str = ""
 
     # --- Concentration mode ----------------------------------------------
     concentration_grace_seconds: int = 120

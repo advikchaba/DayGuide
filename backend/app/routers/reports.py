@@ -422,6 +422,52 @@ def read_calendar(
     }
 
 
+@router.get("/reports/heatmap")
+def read_heatmap(
+    local_date: date | None = Query(default=None),
+    profile: Profile = Depends(get_current_profile),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Last 12 months of daily activity for the profile heatmap."""
+    reference = local_date or today()
+    month_index = reference.year * 12 + (reference.month - 1) - 11
+    start = date(month_index // 12, month_index % 12 + 1, 1)
+    start = start - timedelta(days=start.weekday())
+    end = reference + timedelta(days=6 - reference.weekday())
+
+    rows: list[dict] = []
+    cursor = date(start.year, start.month, 1)
+    while cursor <= end:
+        month_data = read_calendar(
+            month=f"{cursor.year:04d}-{cursor.month:02d}",
+            local_date=reference,
+            profile=profile,
+            db=db,
+        )
+        rows.extend(month_data["days"])
+        cursor = date(cursor.year + (1 if cursor.month == 12 else 0), 1 if cursor.month == 12 else cursor.month + 1, 1)
+
+    days = [
+        row
+        for row in rows
+        if start.isoformat() <= row["date"] <= end.isoformat()
+    ]
+    active = [row for row in days if row["active"]]
+    return {
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "today": reference.isoformat(),
+        "days": days,
+        "summary": {
+            "active_days": len(active),
+            "tasks": sum(row["tasks"] for row in days),
+            "perfect_routines": sum(row["perfect"] for row in days),
+            "coins": sum(row["coins"] for row in days),
+        },
+        "note": "All activity data uses your local dates.",
+    }
+
+
 @router.get("/reports")
 def read_report(
     period: PeriodKey = Query(default="week", alias="range"),

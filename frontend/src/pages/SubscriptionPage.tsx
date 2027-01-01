@@ -1,17 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Badge, Button, Card, Field, SectionTitle, Spinner } from '../components/ui'
+import { Badge, Button, Card, Field, Spinner } from '../components/ui'
 import { api, ApiError } from '../lib/api'
 import type { SubscriptionInfo } from '../lib/types'
 import { useAuth } from '../state/AuthContext'
 import { useToast } from '../state/ToastContext'
-
-function formatDate(value: string | null): string {
-  if (!value) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
-}
 
 function formatDateTime(value: string | null): string {
   if (!value) return ''
@@ -43,6 +35,29 @@ function ClaimStatusBadge({ status }: { status: string }) {
   return <Badge tone={tone}>{STATUS_LABEL[status] ?? status}</Badge>
 }
 
+const FEATURES = [
+  {
+    icon: '🎯',
+    title: 'Concentration mode',
+    body: 'Start a study session and keep games and entertainment off your phone and computer.',
+  },
+  {
+    icon: '▶️',
+    title: 'Smart YouTube checks',
+    body: 'Study videos stay open. Game and entertainment videos are blocked by title.',
+  },
+  {
+    icon: '🛡️',
+    title: 'ELO protection',
+    body: 'You get a 2 minute warning before ELO drops. A blocked app in the background costs nothing.',
+  },
+  {
+    icon: '💻',
+    title: 'Phone and computer',
+    body: 'Use the Android app or website and connect your Windows computer with the small helper.',
+  },
+]
+
 export function SubscriptionPage() {
   const { profile, refresh } = useAuth()
   const { push } = useToast()
@@ -51,7 +66,7 @@ export function SubscriptionPage() {
   const [loading, setLoading] = useState(true)
   const [checking, setChecking] = useState(false)
   const [region, setRegion] = useState<'india' | 'international'>('india')
-  const [plan, setPlan] = useState<'month' | 'year'>('month')
+  const [plan, setPlan] = useState<'month' | 'year'>('year')
   const [reference, setReference] = useState('')
   const [busySub, setBusySub] = useState(false)
   const [cancelling, setCancelling] = useState<string | null>(null)
@@ -60,7 +75,7 @@ export function SubscriptionPage() {
   const [coinReference, setCoinReference] = useState('')
   const [busyCoins, setBusyCoins] = useState(false)
 
-  const subscribedRef = useRef<boolean | null>(null)
+  const subscribedRef = useRef<boolean | null>(profile?.is_subscribed ?? null)
 
   const load = useCallback(
     async (silent = false): Promise<boolean> => {
@@ -117,27 +132,19 @@ export function SubscriptionPage() {
     }
   }
 
-  const price = info?.plans[plan]?.[region] ?? { amount: region === 'india' ? 50 : 1, currency: region === 'india' ? 'INR' : 'USD' }
-  const upiId = info?.upi_id ?? '9319203757@fam'
-  const inrAmount = price.currency === 'INR' ? price.amount : Math.round(price.amount * 85)
-  const subLink = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent('DayGuide')}&am=${inrAmount}&cu=INR&tn=${encodeURIComponent(`DayGuide ${plan} plan`)}`
+  const price = info?.plans[plan]?.[region] ?? {
+    amount: region === 'india' ? 50 : 1,
+    currency: region === 'india' ? 'INR' : 'USD',
+  }
+  const paymentLink = info?.payment_links?.[plan]?.[region] ?? null
+  const canPay = Boolean(info?.upi_configured && paymentLink)
 
   const selectedPack = useMemo(
     () => info?.coin_packs.find((pack) => pack.slug === packSlug) ?? info?.coin_packs[0],
     [info, packSlug],
   )
-  const coinLink = selectedPack
-    ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent('DayGuide')}&am=${selectedPack.amount_inr}&cu=INR&tn=${encodeURIComponent(`DayGuide ${selectedPack.coins} coins`)}`
-    : '#'
-
-  const copyUpi = async () => {
-    try {
-      await navigator.clipboard.writeText(upiId)
-      push('UPI ID copied.', 'success')
-    } catch {
-      push(`Copy the UPI ID manually: ${upiId}`, 'error')
-    }
-  }
+  const coinLink = selectedPack ? info?.coin_links?.[selectedPack.slug] ?? null : null
+  const canPayCoins = Boolean(info?.upi_configured && coinLink)
 
   const submitSubscription = async () => {
     if (pendingSub) {
@@ -235,32 +242,28 @@ export function SubscriptionPage() {
 
   return (
     <div className="space-y-6">
-      <SectionTitle
-        title="Plans"
-        subtitle="Unlock Concentration mode: study sessions that block games and entertainment, check YouTube study videos, and protect your ELO."
-        action={<Badge tone={info.subscribed ? 'success' : 'neutral'}>{info.subscribed ? 'Subscribed' : 'Free plan'}</Badge>}
-      />
-
-      <Card className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          {info.subscribed ? (
-            <>
-              <p className="font-bold text-emerald-300">Your subscription is active</p>
-              <p className="text-sm text-muted">
-                Plan: {info.subscription_plan} · until {formatDate(info.subscription_until)}
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="font-bold">You are on the free plan</p>
-              <p className="text-sm text-muted">Subscribe to turn on Concentration mode in Focus.</p>
-            </>
-          )}
+      {/* Hero */}
+      <div
+        className="relative overflow-hidden rounded-2xl border border-white/10 p-6 sm:p-9"
+        style={{
+          background:
+            'radial-gradient(circle at 12% 15%, rgba(245, 196, 0, 0.32), transparent 42%), radial-gradient(circle at 88% 20%, rgba(30, 215, 96, 0.24), transparent 45%), linear-gradient(135deg, #1c1c1f, #141416)',
+        }}
+      >
+        <Badge tone="gold">DAYGUIDE PLUS</Badge>
+        <h1 className="mt-4 max-w-2xl text-4xl font-extrabold leading-[1.05] tracking-tight text-white sm:text-5xl">
+          Study with full focus.
+        </h1>
+        <p className="mt-3 max-w-xl text-sm text-neutral-300 sm:text-base">
+          One plan turns on Concentration mode in Focus. Block games and entertainment, keep study videos, and
+          protect your ELO while you work.
+        </p>
+        <div className="mt-5 flex flex-wrap items-center gap-2 text-sm font-bold">
+          <span className="rounded-full bg-black/35 px-3 py-1.5 text-white">₹50 / month in India</span>
+          <span className="rounded-full bg-black/35 px-3 py-1.5 text-white">About $1 / month in USA</span>
+          <span className="rounded-full bg-black/35 px-3 py-1.5 text-amber-200">Yearly: 2 months free</span>
         </div>
-        <Link to="/concentration">
-          <Button variant={info.subscribed ? 'primary' : 'secondary'}>Open Focus</Button>
-        </Link>
-      </Card>
+      </div>
 
       {hasPending ? (
         <Card className="space-y-2 border border-amber-400/40 bg-amber-400/10">
@@ -268,8 +271,8 @@ export function SubscriptionPage() {
             <div>
               <p className="font-bold text-amber-200">Payment check in progress</p>
               <p className="text-sm text-muted">
-                An admin is checking your UTR against the bank statement. You can keep using DayGuide. This page
-                checks again automatically every 15 seconds.
+                An admin is checking your UTR against the bank statement. You can keep using DayGuide. Focus mode
+                turns on here as soon as the plan is approved.
               </p>
             </div>
             <Button size="sm" variant="secondary" loading={checking} onClick={() => void checkStatus()}>
@@ -279,10 +282,13 @@ export function SubscriptionPage() {
         </Card>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
-        <Card className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
+        <Card className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-bold">DayGuide Plus</h3>
+            <div>
+              <h2 className="text-2xl font-bold tracking-tight">Pick your plan</h2>
+              <p className="text-sm text-muted">Cancel anytime by not renewing. Payments are checked by an admin.</p>
+            </div>
             <div className="flex gap-1 rounded-lg bg-surface-2 p-1">
               {(['india', 'international'] as const).map((option) => (
                 <button
@@ -310,14 +316,21 @@ export function SubscriptionPage() {
                   type="button"
                   onClick={() => setPlan(option)}
                   className={[
-                    'focus-ring rounded-lg p-4 text-left transition',
-                    active ? 'bg-surface-2 ring-2 ring-[var(--accent)]' : 'bg-surface-2/60 hover:bg-surface-2',
+                    'focus-ring relative rounded-xl p-5 text-left transition',
+                    active
+                      ? 'bg-surface-2 ring-2 ring-[var(--accent)]'
+                      : 'bg-surface-2/50 ring-1 ring-white/5 hover:bg-surface-2',
                   ].join(' ')}
                 >
+                  {option === 'year' ? (
+                    <span className="absolute right-3 top-3 rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200">
+                      2 months free
+                    </span>
+                  ) : null}
                   <p className="text-xs font-bold uppercase tracking-wider text-muted">
                     {option === 'month' ? 'Monthly' : 'Yearly'}
                   </p>
-                  <p className="mt-1 text-2xl font-bold">
+                  <p className="mt-2 text-3xl font-extrabold">
                     {optionPrice.currency === 'INR' ? '₹' : '$'}
                     {optionPrice.amount}
                     <span className="text-sm font-normal text-muted">
@@ -329,7 +342,12 @@ export function SubscriptionPage() {
                       ? region === 'india'
                         ? '50 rupees per month for India'
                         : 'About 1 dollar per month'
-                      : 'Two months free when you pay for a year'}
+                      : region === 'india'
+                        ? '500 rupees per year'
+                        : '10 dollars per year'}
+                  </p>
+                  <p className={['mt-3 text-xs font-bold', active ? 'text-ink' : 'text-muted'].join(' ')}>
+                    {active ? '✓ Selected' : 'Choose this plan'}
                   </p>
                 </button>
               )
@@ -345,8 +363,10 @@ export function SubscriptionPage() {
                   <ClaimStatusBadge status="pending" />
                 </div>
                 <p className="text-xs text-muted">
-                  {pendingSub.plan === 'year' ? 'Yearly' : 'Monthly'} plan · {pendingSub.currency === 'INR' ? `₹${pendingSub.amount}` : `$${pendingSub.amount}`} · UTR{' '}
-                  <span className="font-mono text-ink">{pendingSub.reference}</span> · sent {formatDateTime(pendingSub.created_at)}
+                  {pendingSub.plan === 'year' ? 'Yearly' : 'Monthly'} plan ·{' '}
+                  {pendingSub.currency === 'INR' ? `₹${pendingSub.amount}` : `$${pendingSub.amount}`} · UTR{' '}
+                  <span className="font-mono text-ink">{pendingSub.reference}</span> · sent{' '}
+                  {formatDateTime(pendingSub.created_at)}
                 </p>
                 <p className="text-xs text-muted">
                   Wait for approval, or cancel this claim if the UTR is wrong. You can send a new claim after it is
@@ -375,22 +395,24 @@ export function SubscriptionPage() {
             ) : (
               <>
                 <p className="text-sm text-muted">
-                  Send{' '}
+                  Pay{' '}
                   <strong className="text-ink">
-                    {price.currency === 'INR' ? `₹${price.amount}` : `$${price.amount} (about ₹${inrAmount})`}
+                    {price.currency === 'INR' ? `₹${price.amount}` : `$${price.amount}`}
                   </strong>{' '}
-                  to UPI ID <strong className="text-ink">{upiId}</strong>. Then paste the exact UPI reference / UTR
-                  number from the payment receipt.
+                  with any UPI app. Tap the button below, then paste the exact UTR from your payment receipt.
                 </p>
-                <a
-                  href={subLink}
-                  className="focus-ring inline-flex w-full items-center justify-center rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--accent-ink)] transition hover:brightness-110"
-                >
-                  Open UPI app to pay {price.currency === 'INR' ? `₹${price.amount}` : `₹${inrAmount}`}
-                </a>
-                <Button type="button" size="sm" variant="secondary" onClick={() => void copyUpi()}>
-                  Copy UPI ID
-                </Button>
+                {canPay && paymentLink ? (
+                  <a
+                    href={paymentLink}
+                    className="focus-ring inline-flex w-full items-center justify-center rounded-xl bg-[var(--accent)] px-4 py-3 text-sm font-bold text-[var(--accent-ink)] transition hover:brightness-110"
+                  >
+                    Pay {price.currency === 'INR' ? `₹${price.amount}` : `$${price.amount}`} with UPI
+                  </a>
+                ) : (
+                  <p className="rounded-lg border border-amber-400/40 bg-amber-400/10 p-3 text-sm text-muted">
+                    UPI payment is not available right now. Please try again later.
+                  </p>
+                )}
                 <Field
                   label="UPI reference / UTR"
                   value={reference}
@@ -399,7 +421,11 @@ export function SubscriptionPage() {
                   autoComplete="off"
                 />
                 <div className="flex flex-wrap gap-2">
-                  <Button loading={busySub} disabled={Boolean(pendingSub)} onClick={() => void submitSubscription()}>
+                  <Button
+                    loading={busySub}
+                    disabled={Boolean(pendingSub) || !canPay}
+                    onClick={() => void submitSubscription()}
+                  >
                     I paid — send for confirmation
                   </Button>
                   <Button variant="secondary" disabled title="Card payment is coming soon">
@@ -415,26 +441,36 @@ export function SubscriptionPage() {
 
           <div className="space-y-1 text-xs text-muted">
             <p className="font-bold text-ink">How the payment check works</p>
-            <p>1. Pay the exact amount to the UPI ID above.</p>
-            <p>2. Paste the UTR from your payment app and send the claim.</p>
+            <p>1. Tap the pay button and pay the exact amount in your UPI app.</p>
+            <p>2. Paste the UTR from your payment receipt and send the claim.</p>
             <p>3. An admin matches the UTR and amount with the bank statement.</p>
             <p>
-              When approved, your plan turns on and this page updates. If it is not approved, you will see the reason
-              here and can send a new claim.
+              When approved, your plan turns on and this page changes to Focus mode. If it is not approved, you will
+              see the reason here and can send a new claim.
             </p>
           </div>
         </Card>
 
         <div className="space-y-4">
           <Card className="space-y-3">
-            <h3 className="font-bold">What Plus includes</h3>
-            <ul className="space-y-2 text-sm text-muted">
-              <li>• Concentration mode during study time, on your phone and computer.</li>
-              <li>• Blocks games and entertainment apps like Instagram, Netflix and Valorant.</li>
-              <li>• Allows study material, including study videos on YouTube. Games and entertainment videos on YouTube stay blocked.</li>
-              <li>• A 2 minute warning before ELO starts dropping.</li>
-              <li>• If DayGuide stays open in front, a blocked app in the background does not cost ELO.</li>
-            </ul>
+            <h2 className="text-2xl font-bold tracking-tight">What you get</h2>
+            <div className="grid gap-2">
+              {FEATURES.map((feature) => (
+                <div key={feature.title} className="glass-2 flex gap-3 p-3">
+                  <span aria-hidden="true" className="text-xl">
+                    {feature.icon}
+                  </span>
+                  <div>
+                    <p className="text-sm font-bold">{feature.title}</p>
+                    <p className="text-xs text-muted">{feature.body}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-muted">
+              Concentration mode is included with Plus. The free plan still gives you routines, coins and both ELO
+              ladders.
+            </p>
           </Card>
 
           <Card className="space-y-3">
@@ -481,7 +517,7 @@ export function SubscriptionPage() {
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="font-bold">Buy coins</h3>
+            <h2 className="text-2xl font-bold tracking-tight">Buy coins</h2>
             <p className="text-sm text-muted">Coins unlock themes, profile animations, app logos and reminder styles.</p>
           </div>
           <Badge tone="gold">{profile?.coins ?? 0} coins</Badge>
@@ -495,8 +531,10 @@ export function SubscriptionPage() {
                 type="button"
                 onClick={() => setPackSlug(pack.slug)}
                 className={[
-                  'focus-ring rounded-lg p-3 text-left transition',
-                  selected ? 'bg-surface-2 ring-2 ring-[var(--accent)]' : 'bg-surface-2/60 hover:bg-surface-2',
+                  'focus-ring rounded-xl p-4 text-left transition',
+                  selected
+                    ? 'bg-surface-2 ring-2 ring-[var(--accent)]'
+                    : 'bg-surface-2/50 ring-1 ring-white/5 hover:bg-surface-2',
                 ].join(' ')}
               >
                 <p className="text-xs font-bold uppercase tracking-wider text-muted">{pack.name}</p>
@@ -544,19 +582,22 @@ export function SubscriptionPage() {
         ) : selectedPack ? (
           <div className="glass-2 space-y-3 p-4">
             <p className="text-sm text-muted">
-              Pay <strong className="text-ink">₹{selectedPack.amount_inr}</strong> to UPI ID{' '}
-              <strong className="text-ink">{upiId}</strong> for {selectedPack.coins.toLocaleString()} coins. Then paste
-              the exact UTR from your payment receipt.
+              Pay <strong className="text-ink">₹{selectedPack.amount_inr}</strong> for{' '}
+              {selectedPack.coins.toLocaleString()} coins with any UPI app, then paste the exact UTR from your
+              payment receipt.
             </p>
-            <a
-              href={coinLink}
-              className="focus-ring inline-flex w-full items-center justify-center rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--accent-ink)] transition hover:brightness-110"
-            >
-              Open UPI app to pay ₹{selectedPack.amount_inr}
-            </a>
-            <Button type="button" size="sm" variant="secondary" onClick={() => void copyUpi()}>
-              Copy UPI ID
-            </Button>
+            {canPayCoins && coinLink ? (
+              <a
+                href={coinLink}
+                className="focus-ring inline-flex w-full items-center justify-center rounded-xl bg-[var(--accent)] px-4 py-3 text-sm font-bold text-[var(--accent-ink)] transition hover:brightness-110"
+              >
+                Pay ₹{selectedPack.amount_inr} with UPI
+              </a>
+            ) : (
+              <p className="rounded-lg border border-amber-400/40 bg-amber-400/10 p-3 text-sm text-muted">
+                UPI payment is not available right now. Please try again later.
+              </p>
+            )}
             <Field
               label="UPI reference / UTR"
               value={coinReference}
@@ -565,7 +606,12 @@ export function SubscriptionPage() {
               autoComplete="off"
             />
             <div className="flex flex-wrap gap-2">
-              <Button variant="coin" loading={busyCoins} disabled={Boolean(pendingCoins)} onClick={() => void submitCoins()}>
+              <Button
+                variant="coin"
+                loading={busyCoins}
+                disabled={Boolean(pendingCoins) || !canPayCoins}
+                onClick={() => void submitCoins()}
+              >
                 I paid — send coin order
               </Button>
               <Button variant="secondary" disabled title="Card payment is coming soon">

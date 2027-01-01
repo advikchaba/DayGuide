@@ -300,13 +300,19 @@ export function RoutinePage() {
                 src={profile?.avatar_url}
                 animation={profile?.animation_slug}
               />
-              <div>
-                <p className="text-sm font-bold">
-                  {profile?.routine_elo ?? profile?.elo ?? 0} routine ELO
+              <Link
+                to="/leaderboard"
+                className="focus-ring group -m-1.5 rounded-lg p-1.5 transition hover:bg-surface-2"
+                title="Open the ladder"
+              >
+                <p className="text-sm font-bold group-hover:underline">
+                  {profile?.routine_rank?.name ?? 'Copper'} · {profile?.routine_elo ?? profile?.elo ?? 0} routine ELO
                 </p>
-                <p className="text-xs font-bold text-muted">{profile?.duel_elo ?? 100} duel ELO</p>
-                <p className="mt-1 text-xs text-muted">Your ranks live on the ladder page.</p>
-              </div>
+                <p className="text-xs font-bold text-muted">
+                  {profile?.duel_rank?.name ?? 'Copper'} · {profile?.duel_elo ?? 100} duel ELO
+                </p>
+                <p className="mt-1 text-xs text-muted">Tap your rank to open the ladder.</p>
+              </Link>
             </div>
           </div>
 

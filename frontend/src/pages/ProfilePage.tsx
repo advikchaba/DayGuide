@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Avatar, Badge, Button, Card, CoinPill, Field, Modal, SectionTitle, Stat } from '../components/ui'
+import { ActivityHeatmap } from '../components/ActivityHeatmap'
 import { ProfilePictureUpload } from '../components/ProfilePictureUpload'
 import { ReminderSyncCard } from '../components/ReminderSyncCard'
+import { ReportsPage } from './ReportsPage'
 import { api, ApiError } from '../lib/api'
 import { localDateString } from '../lib/time'
 import { getTheme } from '../lib/themes'
@@ -131,7 +133,7 @@ export function ProfilePage() {
 
   return (
     <div className="space-y-6">
-      <SectionTitle title="Profile" subtitle="Your identity, your cosmetics, your coin history." />
+      <SectionTitle title="Profile" subtitle="Your identity, activity, reports, cosmetics and coin history." />
 
       <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
         <Card className="space-y-4">
@@ -149,12 +151,16 @@ export function ProfilePage() {
               <p className="text-sm text-muted">{profile.email}</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Badge tone="accent">{theme.name} theme</Badge>
-                <Badge tone="neutral">
-                  Routine: {profile.routine_rank?.name ?? profile.rank.name} · {profile.routine_elo ?? profile.elo} ELO
-                </Badge>
-                <Badge tone="gold">
-                  Duel: {profile.duel_rank?.name ?? 'Copper'} · {profile.duel_elo ?? 100} ELO
-                </Badge>
+                <Link to="/leaderboard" className="focus-ring rounded-full" title="Open the ladder">
+                  <Badge tone="neutral">
+                    Routine: {profile.routine_rank?.name ?? profile.rank.name} · {profile.routine_elo ?? profile.elo} ELO
+                  </Badge>
+                </Link>
+                <Link to="/leaderboard" className="focus-ring rounded-full" title="Open the ladder">
+                  <Badge tone="gold">
+                    Duel: {profile.duel_rank?.name ?? 'Copper'} · {profile.duel_elo ?? 100} ELO
+                  </Badge>
+                </Link>
                 <Badge tone={profile.is_subscribed ? 'success' : 'neutral'}>
                   {profile.is_subscribed ? 'Plus member' : 'Free plan'}
                 </Badge>
@@ -166,8 +172,8 @@ export function ProfilePage() {
           </div>
 
           <p className="text-sm text-muted">
-            You have two ranks: one for the daily routine mode and one for duel mode. Both are shown on the
-            ladder page.
+            You have two ranks: one for the daily routine mode and one for duel mode. Tap a rank to open the
+            ladder.
           </p>
 
           <div className="flex flex-wrap gap-2">
@@ -178,14 +184,8 @@ export function ProfilePage() {
               <Button variant="secondary">Change theme</Button>
             </Link>
             <ProfilePictureUpload />
-            <Link to="/subscription">
-              <Button variant="secondary">{profile.is_subscribed ? 'Manage plan' : 'Get Plus'}</Button>
-            </Link>
-            <Link to="/concentration">
-              <Button variant="ghost">Focus mode</Button>
-            </Link>
-            <Link to="/leaderboard">
-              <Button variant="ghost">View ladder</Button>
+            <Link to="/focus">
+              <Button variant="secondary">{profile.is_subscribed ? 'Open focus mode' : 'Get Plus'}</Button>
             </Link>
             {profile.theme_slug !== 'dark' ? (
               <Button
@@ -238,6 +238,10 @@ export function ProfilePage() {
       </div>
 
       <ReminderSyncCard routines={routines} />
+
+      <ActivityHeatmap />
+
+      <ReportsPage />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>

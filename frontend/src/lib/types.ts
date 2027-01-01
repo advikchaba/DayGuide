@@ -405,7 +405,9 @@ export interface SubscriptionInfo {
   subscription_until: string | null
   subscription_plan: string | null
   plans: Record<'month' | 'year', Record<'india' | 'international', { amount: number; currency: string }>>
-  upi_id: string
+  upi_configured: boolean
+  payment_links: Record<'month' | 'year', Record<'india' | 'international', string | null>>
+  coin_links: Record<string, string | null>
   card_available: boolean
   coin_packs: CoinPack[]
   requests: SubscriptionRequestRow[]
@@ -553,6 +555,20 @@ export interface CalendarDay {
   active: boolean
   perfect_routines: string[]
   routine_tasks: Record<string, number>
+}
+
+export interface HeatmapPayload {
+  start: string
+  end: string
+  today: string
+  days: CalendarDay[]
+  summary: {
+    active_days: number
+    tasks: number
+    perfect_routines: number
+    coins: number
+  }
+  note: string
 }
 
 export interface CalendarMonth {

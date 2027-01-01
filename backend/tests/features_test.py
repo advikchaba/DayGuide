@@ -40,6 +40,7 @@ os.environ.update(
     VISION_PROVIDER="openrouter",
     OPENROUTER_API_KEY="",
     AUTO_APPROVE_PROOFS="true",
+    UPI_ID="test@upi",
 )
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -55,6 +56,7 @@ settings.vision_provider = "openrouter"
 settings.openrouter_api_key = ""
 settings.vision_api_key = ""
 settings.auto_approve_proofs = True
+settings.upi_id = "test@upi"
 
 from app.main import app  # noqa: E402
 
@@ -178,7 +180,12 @@ def main() -> None:
 
         print("\n== subscription ==")
         sub = client.get("/api/subscription", headers=h).json()
-        check("subscription page shows UPI id", sub["upi_id"] == "9319203757@fam", sub["upi_id"])
+        check("subscription API hides the raw UPI id", "upi_id" not in sub and "test@upi" not in str(sub), sub)
+        check("UPI payment links are built on the server", sub["upi_configured"] is True and sub["payment_links"]["month"]["india"].startswith("upi://pay?") and "am=50" in sub["payment_links"]["month"]["india"], sub.get("payment_links"))
+        check("coin UPI links are built on the server", sub["coin_links"]["coins-500"].startswith("upi://pay?") and "am=49" in sub["coin_links"]["coins-500"], sub.get("coin_links"))
+        heatmap = client.get("/api/reports/heatmap", headers=h)
+        check("heatmap returns a 12 month grid of days", heatmap.status_code == 200 and len(heatmap.json()["days"]) >= 330, heatmap.text[:200])
+        check("heatmap has activity data and a total", "summary" in heatmap.json() and "tasks" in heatmap.json()["summary"], heatmap.text[:200])
         check("India monthly plan is 50 INR", sub["plans"]["month"]["india"] == {"amount": 50, "currency": "INR"}, sub["plans"])
         check("USA monthly plan is 1 USD", sub["plans"]["month"]["international"] == {"amount": 1, "currency": "USD"}, sub["plans"])
         check("card payment is marked coming soon", sub["card_available"] is False, sub)

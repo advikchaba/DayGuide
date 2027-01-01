@@ -236,7 +236,7 @@ export function ShopPage() {
               Dev: +10,000 coins
             </Button>
           ) : null}
-          <Link to="/subscription">
+          <Link to="/focus">
             <Button variant="coin" size="sm">
               Buy coins with UPI
             </Button>

@@ -25,9 +25,11 @@ from ..services.billing import (
     PLAN_PRICES,
     find_coin_pack,
     grant_subscription,
+    inr_amount,
     is_subscribed,
     plan_price,
     subscription_until,
+    upi_payment_link,
 )
 
 router = APIRouter(tags=["subscription"])
@@ -140,6 +142,26 @@ def subscription_info(
         .all()
     )
     until = subscription_until(profile)
+    upi_id = settings.upi_id.strip()
+    payment_links = {
+        plan: {
+            region: upi_payment_link(
+                upi_id,
+                inr_amount(amount, currency),
+                f"DayGuide Plus {plan} plan",
+            )
+            for region, (amount, currency) in regions.items()
+        }
+        for plan, regions in PLAN_PRICES.items()
+    }
+    coin_links = {
+        pack["slug"]: upi_payment_link(
+            upi_id,
+            pack["amount_inr"],
+            f"DayGuide {pack['coins']} coins",
+        )
+        for pack in COIN_PACKS
+    }
     return {
         "subscribed": is_subscribed(profile),
         "subscription_until": _iso(until) if is_subscribed(profile) else None,
@@ -151,7 +173,9 @@ def subscription_info(
             }
             for plan, regions in PLAN_PRICES.items()
         },
-        "upi_id": settings.upi_id,
+        "upi_configured": bool(upi_id),
+        "payment_links": payment_links,
+        "coin_links": coin_links,
         "card_available": False,
         "coin_packs": COIN_PACKS,
         "requests": [_request_payload(row, profile) for row in requests],

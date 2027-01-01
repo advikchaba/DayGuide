@@ -8,12 +8,8 @@ import { ThemeBanner } from './ThemeBanner'
 
 const LINKS = [
   { to: '/app', label: 'Routine' },
-  { to: '/reports', label: 'Reports' },
-  { to: '/calendar', label: 'Calendar' },
+  { to: '/focus', label: 'Focus' },
   { to: '/shop', label: 'Shop' },
-  { to: '/subscription', label: 'Plan' },
-  { to: '/concentration', label: 'Focus' },
-  { to: '/leaderboard', label: 'Ladder' },
   { to: '/friends', label: 'Friends' },
   { to: '/profile', label: 'Profile' },
 ]

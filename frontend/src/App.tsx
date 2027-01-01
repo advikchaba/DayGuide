@@ -17,10 +17,7 @@ const AdminRoute = lazy(() => import('./admin/AdminRoute').then((m) => ({ defaul
 const AuthCallbackPage = lazy(() =>
   import('./pages/AuthCallbackPage').then((m) => ({ default: m.AuthCallbackPage })),
 )
-const CalendarPage = lazy(() => import('./pages/CalendarPage').then((m) => ({ default: m.CalendarPage })))
-const ConcentrationPage = lazy(() =>
-  import('./pages/ConcentrationPage').then((m) => ({ default: m.ConcentrationPage })),
-)
+const FocusPage = lazy(() => import('./pages/FocusPage').then((m) => ({ default: m.FocusPage })))
 const FriendsPage = lazy(() => import('./pages/FriendsPage').then((m) => ({ default: m.FriendsPage })))
 const LandingPage = lazy(() => import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })))
 const LeaderboardPage = lazy(() =>
@@ -31,16 +28,12 @@ const OnboardingPage = lazy(() =>
   import('./pages/OnboardingPage').then((m) => ({ default: m.OnboardingPage })),
 )
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })))
-const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })))
 const RoutineBuilderPage = lazy(() =>
   import('./pages/RoutineBuilderPage').then((m) => ({ default: m.RoutineBuilderPage })),
 )
 const RoutinePage = lazy(() => import('./pages/RoutinePage').then((m) => ({ default: m.RoutinePage })))
 const ShopPage = lazy(() => import('./pages/ShopPage').then((m) => ({ default: m.ShopPage })))
 const SignupPage = lazy(() => import('./pages/SignupPage').then((m) => ({ default: m.SignupPage })))
-const SubscriptionPage = lazy(() =>
-  import('./pages/SubscriptionPage').then((m) => ({ default: m.SubscriptionPage })),
-)
 
 /** Catches render errors and stale-chunk errors so the app never shows a blank screen. */
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -184,11 +177,12 @@ export default function App() {
             <Route path="/app" element={<RoutinePage />} />
             <Route path="/dashboard" element={<Navigate to="/app" replace />} />
             <Route path="/routines/new" element={<RoutineBuilderPage />} />
-            <Route path="/reports" element={<ReportsPage />} />
-            <Route path="/calendar" element={<CalendarPage />} />
+            <Route path="/reports" element={<Navigate to="/profile" replace />} />
+            <Route path="/calendar" element={<Navigate to="/profile" replace />} />
             <Route path="/shop" element={<ShopPage />} />
-            <Route path="/subscription" element={<SubscriptionPage />} />
-            <Route path="/concentration" element={<ConcentrationPage />} />
+            <Route path="/focus" element={<FocusPage />} />
+            <Route path="/subscription" element={<Navigate to="/focus" replace />} />
+            <Route path="/concentration" element={<Navigate to="/focus" replace />} />
             <Route path="/leaderboard" element={<LeaderboardPage />} />
             <Route path="/friends" element={<FriendsPage />} />
             <Route path="/profile" element={<ProfilePage />} />

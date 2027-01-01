@@ -199,7 +199,7 @@ export function ConcentrationPage() {
             Concentration mode needs an active plan. Plans are ₹50 per month in India and about $1 per month in
             the USA.
           </p>
-          <Link to="/subscription">
+          <Link to="/focus">
             <Button>See plans</Button>
           </Link>
         </Card>
