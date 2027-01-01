@@ -15,7 +15,7 @@ import {
   spacingConflictMessage,
 } from '../lib/time'
 import { emitTasksChanged } from '../lib/notifications'
-import type { Reward, Routine, Task, TaskCompleteResponse } from '../lib/types'
+import type { Reward, Routine, RoutineProofResult, Task, TaskCompleteResponse } from '../lib/types'
 import { useAuth } from '../state/AuthContext'
 import { useToast } from '../state/ToastContext'
 
@@ -32,6 +32,7 @@ export function RoutinePage() {
   const [activeId, setActiveId] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [busyTask, setBusyTask] = useState<number | null>(null)
+  const [proofBusyTask, setProofBusyTask] = useState<number | null>(null)
   const [reward, setReward] = useState<Reward | null>(null)
   const [rewardOpen, setRewardOpen] = useState(false)
   const [newTask, setNewTask] = useState('')
@@ -171,6 +172,34 @@ export function RoutinePage() {
     }
   }
 
+  const handleProof = async (task: Task, file: File) => {
+    setProofBusyTask(task.id)
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      form.append('local_time', localTimeString())
+      form.append('local_date', localDateString())
+      const result = await api.upload<RoutineProofResult>(`/tasks/${task.id}/proof`, form)
+      if (result.approved) {
+        replaceRoutine(result.routine)
+        push(`Photo verified! +${result.elo_awarded} ELO.`, 'success')
+      } else if (result.work_in_progress) {
+        push(result.reason || 'AI photo checking is a work in progress.', 'info')
+        await load()
+      } else if (result.status === 'pending') {
+        push(result.reason || 'Photo saved and waiting for review.', 'info')
+        await load()
+      } else {
+        push(result.reason || 'The photo did not match the task.', 'error')
+      }
+      await refresh()
+    } catch (error) {
+      push(error instanceof ApiError ? error.detail : 'Could not check that photo.', 'error')
+    } finally {
+      setProofBusyTask(null)
+    }
+  }
+
   const handleQuickAdd = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!active || !newTask.trim()) return
@@ -265,10 +294,18 @@ export function RoutinePage() {
               </p>
             </div>
             <div className="flex items-center gap-3">
-              <Avatar slug={profile?.avatar_slug} size={52} src={profile?.avatar_url} />
+              <Avatar
+                slug={profile?.avatar_slug}
+                size={52}
+                src={profile?.avatar_url}
+                animation={profile?.animation_slug}
+              />
               <div>
-                <p className="text-sm font-bold">{profile?.elo ?? 0} ELO</p>
-                <p className="mt-1 text-xs text-muted">Your rank lives on the ladder page.</p>
+                <p className="text-sm font-bold">
+                  {profile?.routine_elo ?? profile?.elo ?? 0} routine ELO
+                </p>
+                <p className="text-xs font-bold text-muted">{profile?.duel_elo ?? 100} duel ELO</p>
+                <p className="mt-1 text-xs text-muted">Your ranks live on the ladder page.</p>
               </div>
             </div>
           </div>
@@ -411,6 +448,8 @@ export function RoutinePage() {
                   locked={lockedTasks.has(task.id)}
                   lockReason={lockedTasks.get(task.id)}
                   onToggle={handleToggle}
+                  onProof={handleProof}
+                  proofBusy={proofBusyTask === task.id}
                 />
                 <button
                   type="button"

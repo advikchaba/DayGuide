@@ -12,8 +12,10 @@ import {
   Stat,
 } from '../components/ui'
 import { api, ApiError } from '../lib/api'
+import type { CoinOrderRow, SubscriptionRequestRow } from '../lib/types'
 import { useAuth } from '../state/AuthContext'
 import { useToast } from '../state/ToastContext'
+import { AdminPayments } from './AdminPayments'
 import { AdminUserPanel } from './AdminUserPanel'
 import type { AdminUserList, AdminUserSummary } from './types'
 
@@ -70,6 +72,8 @@ export function AdminDashboardPage() {
   const [page, setPage] = useState(1)
   const [users, setUsers] = useState<AdminUserList | null>(null)
   const [loading, setLoading] = useState(true)
+  const [subRequests, setSubRequests] = useState<SubscriptionRequestRow[]>([])
+  const [coinOrders, setCoinOrders] = useState<CoinOrderRow[]>([])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -96,9 +100,27 @@ export function AdminDashboardPage() {
     }
   }, [appliedQuery, page, push])
 
+  const loadPayments = useCallback(async () => {
+    try {
+      const [subs, orders] = await Promise.all([
+        api.get<{ items: SubscriptionRequestRow[] }>('/admin/subscription-requests?status=pending'),
+        api.get<{ items: CoinOrderRow[] }>('/admin/coin-orders?status=pending'),
+      ])
+      setSubRequests(subs.items)
+      setCoinOrders(orders.items)
+    } catch {
+      // The payment list is non-critical; keep the account list usable.
+    }
+  }, [])
+
   useEffect(() => {
     void loadUsers()
-  }, [loadUsers])
+    void loadPayments()
+  }, [loadUsers, loadPayments])
+
+  const handlePaymentsChanged = async () => {
+    await Promise.all([loadPayments(), loadUsers()])
+  }
 
   const totalPages = users ? Math.max(1, Math.ceil(users.total / users.page_size)) : 1
 
@@ -198,6 +220,8 @@ export function AdminDashboardPage() {
           )}
         </div>
       </div>
+
+      <AdminPayments requests={subRequests} orders={coinOrders} onChanged={handlePaymentsChanged} />
 
       {users ? (
         <div className="grid gap-3 sm:grid-cols-3">

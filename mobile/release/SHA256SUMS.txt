@@ -1,6 +1,8 @@
 SHA-256 checksums for the checked-in Android release artifacts
-Generated: 2026-10-29T21:00:00+05:30
+Generated: 2027-01-01T13:06:00+05:30
 
+10eae1356c7f20af8bd72e52c62b7a921eccdc32c95dc8ae31296e3daa398519  dayguide-1.0.5-release.aab
+0e92a5fd1ce57e738f8940e780952d148a542eaeef6b15aa2b69078590be3642  dayguide-1.0.5-release.apk
 e66e36e7cc21c0818c2dac8b9a02f5f9560d8c405fe11269b13124f698c9264e  dayguide-1.0.4-release.aab
 23df5fca6beb6ec02177d8eaf24e6bea591379f937af9abc453bdb16a3bd5919  dayguide-1.0.4-release.apk
 dbd5da909946f9ad05dab1960d08273af8ace4da899c3c8e74ee8176a350b70d  dayguide-1.0.3-release.aab

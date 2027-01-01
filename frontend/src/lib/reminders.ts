@@ -24,6 +24,7 @@ export function isAndroidDevice(): boolean {
  */
 export function isAndroidApp(): boolean {
   if (!isAndroidDevice() || typeof document === 'undefined') return false
+  if ((window as unknown as { __dayguideAndroidApp?: boolean }).__dayguideAndroidApp === true) return true
   if (document.referrer.startsWith('android-app://')) return true
   return window.matchMedia?.('(display-mode: fullscreen)').matches ?? false
 }

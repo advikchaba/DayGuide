@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_profile
@@ -19,9 +19,20 @@ from ..economy import (
     timing_reward,
     today,
 )
-from ..models import LateTaskPass, Profile, Routine, Task, TaskCompletion
-from ..schemas import CompletionIn, LatePassRequest, RoutineIn, RoutineUpdate, TaskCompleteOut, TaskIn
+from ..config import settings
+from ..models import LateTaskPass, Profile, Proof, Routine, Task, TaskCompletion
+from ..schemas import (
+    CompletionIn,
+    LatePassRequest,
+    RoutineIn,
+    RoutineProofOut,
+    RoutineUpdate,
+    TaskCompleteOut,
+    TaskIn,
+)
 from ..serializers import serialize_routine
+from ..services.storage import public_url, save_proof_image
+from ..services.vision import verify_photo
 from ..services.routines import (
     ensure_sequential_completion,
     ensure_single_routine_started,
@@ -467,6 +478,124 @@ def complete_task(
         "completed": True,
         "routine": serialize_routine(db, routine, profile.id, day),
         "reward": _reward_payload(reward, profile),
+    }
+
+
+@router.post("/tasks/{task_id}/proof", response_model=RoutineProofOut)
+async def verify_routine_task_proof(
+    task_id: int,
+    file: UploadFile = File(...),
+    note: str | None = Form(default=None),
+    local_time: str | None = Form(default=None),
+    local_date: date | None = Form(default=None),
+    profile: Profile = Depends(get_current_profile),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Photo proof for a normal (non-duel) routine task.
+
+    Approved: tick the task and pay a flat +50 ELO bonus.
+    Rejected: tick nothing, save the reason so the user can retry.
+    Work in progress / unavailable: save the photo, tick nothing.
+    """
+    task, routine = get_owned_task(db, task_id, profile.id)
+    day = local_date or today()
+
+    existing = (
+        db.query(TaskCompletion)
+        .filter(
+            TaskCompletion.task_id == task.id,
+            TaskCompletion.user_id == profile.id,
+            TaskCompletion.done_on == day,
+        )
+        .one_or_none()
+    )
+    if existing:
+        raise HTTPException(status_code=400, detail="You already ticked this task today.")
+
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty.")
+    limit = settings.max_upload_bytes if settings.max_upload_bytes > 0 else 8 * 1024 * 1024
+    if len(data) > limit:
+        raise HTTPException(status_code=400, detail="That image is too large.")
+
+    try:
+        image_path, mime = save_proof_image(data, profile.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    result = verify_photo(
+        data,
+        claimed=task.title,
+        routine_name=routine.name,
+        content_type=mime,
+        extra=note.strip() if note else None,
+    )
+
+    proof = Proof(
+        user_id=profile.id,
+        task_id=task.id,
+        claimed=task.title[:200],
+        image_path=image_path,
+        status=result.status,
+        confidence=max(0.0, min(1.0, float(result.confidence or 0.0))),
+        reason=(result.reason or "")[:380],
+        reviewer="auto",
+        reviewed_at=datetime.now(timezone.utc),
+    )
+    db.add(proof)
+    db.flush()
+
+    elo_awarded = 0
+    if result.status == "approved":
+        safe_time = local_time if local_time and len(local_time) == 5 else None
+        complete_task(
+            task_id,
+            CompletionIn(local_time=safe_time, local_date=day),
+            profile,
+            db,
+        )
+        completion = (
+            db.query(TaskCompletion)
+            .filter(
+                TaskCompletion.task_id == task.id,
+                TaskCompletion.user_id == profile.id,
+                TaskCompletion.done_on == day,
+            )
+            .one_or_none()
+        )
+        if completion:
+            completion.source = "proof"
+            completion.proof_id = proof.id
+        _, elo_awarded = apply_rewards(
+            db,
+            profile,
+            elo=50,
+            reason=f"Photo verified: {task.title}",
+        )
+        db.commit()
+        db.refresh(proof)
+        db.refresh(routine)
+
+    if result.status != "approved":
+        db.commit()
+        db.refresh(proof)
+
+    db.refresh(routine)
+    is_wip = result.status == "pending" and (
+        result.provider == "wip" or "work in progress" in (result.reason or "").lower()
+    )
+    return {
+        "approved": result.status == "approved",
+        "status": result.status,
+        "reason": result.reason,
+        "confidence": round(proof.confidence, 3),
+        "elo_awarded": elo_awarded,
+        "image_url": public_url(proof.image_path),
+        "work_in_progress": is_wip,
+        "routine": serialize_routine(db, routine, profile.id, day),
     }
 
 

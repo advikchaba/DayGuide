@@ -367,7 +367,12 @@ def main() -> None:
         shop = client.get("/api/shop", headers=headers).json()
         themes = [item for item in shop["items"] if item["kind"] == "theme"]
         check("shop has 12 themes", len(themes) == 12, len(themes))
-        check("shop only sells themes", all(item["kind"] == "theme" for item in shop["items"]), shop["items"])
+        kinds = {item["kind"] for item in shop["items"]}
+        check(
+            "shop sells themes plus animations, logos and reminder styles",
+            kinds == {"theme", "animation", "logo", "notification"},
+            kinds,
+        )
         check("clown theme removed", "meme-clown" not in {item["slug"] for item in themes})
         check("colour themes cost 2k", all(t["price"] == 2_000 for t in themes if t["rarity"] == "rare"), themes)
         check("meme themes cost 5k", all(t["price"] == 5_000 for t in themes if t["rarity"] == "epic"), themes)

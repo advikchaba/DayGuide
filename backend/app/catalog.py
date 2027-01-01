@@ -139,27 +139,87 @@ _THEMES: list[dict] = [
 ]
 
 
-def build_catalog() -> list[dict]:
-    """Return the flat, ordered list of theme shop items ready for upsert."""
-    items: list[dict] = []
+# --- profile animations (original, CSS only) -------------------------------- #
+_ANIMATIONS: list[dict] = [
+    {"slug": "anim-none", "name": "No Animation", "description": "A plain profile picture.", "rarity": "common", "free": True, "meta": {"css": ""}},
+    {"slug": "anim-glow", "name": "Aurora Glow", "description": "A soft colour halo that breathes around your picture.", "rarity": "rare", "meta": {"css": "avatar-glow", "color": "#7c5cff"}},
+    {"slug": "anim-pulse", "name": "Neon Pulse", "description": "A bright neon ring that pulses with energy.", "rarity": "rare", "meta": {"css": "avatar-pulse", "color": "#22d3ee"}},
+    {"slug": "anim-shimmer", "name": "Gold Shimmer", "description": "A moving golden shine across the frame.", "rarity": "epic", "meta": {"css": "avatar-shimmer", "color": "#f5c542"}},
+    {"slug": "anim-rainbow", "name": "Prism Sweep", "description": "A rotating rainbow border made from pure colour.", "rarity": "epic", "meta": {"css": "avatar-rainbow"}},
+    {"slug": "anim-frost", "name": "Frost Ring", "description": "An icy blue ring with a calm sparkle.", "rarity": "rare", "meta": {"css": "avatar-frost", "color": "#7dd3fc"}},
+    {"slug": "anim-sparkle", "name": "Star Sparkle", "description": "Tiny stars twinkle around the frame.", "rarity": "epic", "meta": {"css": "avatar-sparkle", "color": "#fde68a"}},
+    {"slug": "anim-wave", "name": "Ocean Wave", "description": "A smooth blue wave that flows around the edge.", "rarity": "rare", "meta": {"css": "avatar-wave", "color": "#38bdf8"}},
+]
 
-    for order, theme in enumerate(_THEMES):
+# --- app logo colours ------------------------------------------------------- #
+_LOGOS: list[dict] = [
+    {"slug": "logo-classic", "name": "Classic", "description": "The original DayGuide star.", "rarity": "common", "free": True, "meta": {"color": "#ffffff", "bg": "#242427"}},
+    {"slug": "logo-ember", "name": "Ember Logo", "description": "Warm orange star for the app launcher.", "rarity": "rare", "meta": {"color": "#ff8a4c", "bg": "#2a1408"}},
+    {"slug": "logo-ocean", "name": "Ocean Logo", "description": "Bright blue star for the app launcher.", "rarity": "rare", "meta": {"color": "#60a5fa", "bg": "#0b1b33"}},
+    {"slug": "logo-mint", "name": "Mint Logo", "description": "Fresh green star for the app launcher.", "rarity": "rare", "meta": {"color": "#34d399", "bg": "#06231a"}},
+    {"slug": "logo-violet", "name": "Violet Logo", "description": "Deep violet star for the app launcher.", "rarity": "rare", "meta": {"color": "#a78bfa", "bg": "#1b1033"}},
+    {"slug": "logo-sunset", "name": "Sunset Logo", "description": "Pink and orange star for the app launcher.", "rarity": "epic", "price": 1200, "meta": {"color": "#fb7185", "bg": "#2a0d1a"}},
+    {"slug": "logo-gold", "name": "Gold Logo", "description": "Royal gold star for the app launcher.", "rarity": "epic", "price": 1200, "meta": {"color": "#f5c542", "bg": "#2a2106"}},
+]
+
+# --- reminder notification styles ------------------------------------------- #
+_NOTIFICATIONS: list[dict] = [
+    {"slug": "notif-default", "name": "Default Reminder", "description": "The standard DayGuide reminder.", "rarity": "common", "free": True, "meta": {"emoji": "", "tone": "default", "vibrate": [120]}},
+    {"slug": "notif-chime", "name": "Chime Reminder", "description": "A gentle two-note chime reminder.", "rarity": "rare", "meta": {"emoji": "🎐", "tone": "chime", "vibrate": [80, 60, 80]}},
+    {"slug": "notif-bell", "name": "Bell Reminder", "description": "A clear school-bell reminder.", "rarity": "rare", "meta": {"emoji": "🔔", "tone": "bell", "vibrate": [150, 80, 150]}},
+    {"slug": "notif-ping", "name": "Ping Reminder", "description": "A short, sharp ping reminder.", "rarity": "rare", "meta": {"emoji": "📍", "tone": "ping", "vibrate": [60]}},
+    {"slug": "notif-pop", "name": "Pop Reminder", "description": "A bright pop reminder.", "rarity": "rare", "meta": {"emoji": "✨", "tone": "pop", "vibrate": [40, 40, 100]}},
+    {"slug": "notif-soft", "name": "Soft Reminder", "description": "A calm, quiet reminder for deep focus.", "rarity": "epic", "price": 1000, "meta": {"emoji": "🌙", "tone": "soft", "vibrate": [200]}},
+    {"slug": "notif-focus", "name": "Focus Reminder", "description": "A strong reminder that means business.", "rarity": "epic", "price": 1200, "meta": {"emoji": "🎯", "tone": "focus", "vibrate": [250, 120, 250]}},
+]
+
+
+def _collect(source: list[dict], kind: str, start_order: int, default_price: int) -> list[dict]:
+    items: list[dict] = []
+    for offset, entry in enumerate(source):
         items.append(
             {
-                "slug": theme["slug"],
-                "name": theme["name"],
-                "kind": "theme",
-                "description": theme["description"],
-                "price": 0 if theme.get("free") else theme.get("price", BASE_PRICE_THEME),
-                "rarity": theme["rarity"],
-                "is_free": bool(theme.get("free")),
-                "sort_order": order,
-                "meta": theme["meta"],
+                "slug": entry["slug"],
+                "name": entry["name"],
+                "kind": kind,
+                "description": entry["description"],
+                "price": 0 if entry.get("free") else entry.get("price", default_price),
+                "rarity": entry["rarity"],
+                "is_free": bool(entry.get("free")),
+                "sort_order": start_order + offset,
+                "meta": entry["meta"],
             }
         )
+    return items
 
+
+def build_catalog() -> list[dict]:
+    """Return the flat, ordered list of shop items ready for upsert."""
+    items = _collect(_THEMES, "theme", 0, BASE_PRICE_THEME)
+    items += _collect(_ANIMATIONS, "animation", 100, 1500)
+    items += _collect(_LOGOS, "logo", 200, 1000)
+    items += _collect(_NOTIFICATIONS, "notification", 300, 800)
     return items
 
 
 DEFAULT_THEME = "dark"
 DEFAULT_AVATAR = "spark"
+DEFAULT_ANIMATION = "anim-none"
+DEFAULT_LOGO = "logo-classic"
+DEFAULT_NOTIFICATION = "notif-default"
+
+# Which profile column each shop kind equips.
+KIND_COLUMNS = {
+    "theme": "theme_slug",
+    "avatar": "avatar_slug",
+    "animation": "animation_slug",
+    "logo": "logo_slug",
+    "notification": "notification_slug",
+}
+DEFAULT_BY_KIND = {
+    "theme": DEFAULT_THEME,
+    "avatar": DEFAULT_AVATAR,
+    "animation": DEFAULT_ANIMATION,
+    "logo": DEFAULT_LOGO,
+    "notification": DEFAULT_NOTIFICATION,
+}

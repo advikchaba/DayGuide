@@ -8,6 +8,8 @@ interface TaskRowProps {
   locked?: boolean
   lockReason?: string
   onToggle: (task: Task) => void
+  onProof?: (task: Task, file: File) => void
+  proofBusy?: boolean
 }
 
 function LockIcon() {
@@ -18,7 +20,7 @@ function LockIcon() {
   )
 }
 
-export function TaskRow({ task, busy, locked = false, lockReason, onToggle }: TaskRowProps) {
+export function TaskRow({ task, busy, locked = false, lockReason, onToggle, onProof, proofBusy = false }: TaskRowProps) {
   return (
     <li
       className={[
@@ -69,7 +71,31 @@ export function TaskRow({ task, busy, locked = false, lockReason, onToggle }: Ta
           <Badge tone="gold">+{task.coin_value} coins on time</Badge>
           {task.completed_today ? <Badge tone="success">Checked in today</Badge> : null}
           {locked ? <Badge tone="neutral">Locked</Badge> : null}
+          {task.proof_status === 'pending' && !task.completed_today ? (
+            <Badge tone="gold">Photo saved · checking in progress</Badge>
+          ) : null}
         </div>
+
+        {!task.completed_today && !locked && onProof ? (
+          <label className="focus-ring mt-2 inline-flex cursor-pointer items-center rounded-lg bg-surface-2 px-3 py-1.5 text-xs font-bold text-ink transition hover:brightness-110">
+            {proofBusy ? 'Checking…' : 'Photo proof (+50 ELO)'}
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                if (file) onProof(task, file)
+                event.target.value = ''
+              }}
+            />
+          </label>
+        ) : null}
+        {task.proof_status === 'pending' && !task.completed_today ? (
+          <p className="mt-1.5 text-xs text-amber-200/80">
+            AI photo checking is a work in progress. Tick the task yourself when it is done.
+          </p>
+        ) : null}
 
         {locked ? (
           <p className="mt-2 text-xs font-medium text-amber-200/80">

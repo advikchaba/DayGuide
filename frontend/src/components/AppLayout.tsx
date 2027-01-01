@@ -11,8 +11,10 @@ const LINKS = [
   { to: '/reports', label: 'Reports' },
   { to: '/calendar', label: 'Calendar' },
   { to: '/shop', label: 'Shop' },
+  { to: '/subscription', label: 'Plan' },
+  { to: '/concentration', label: 'Focus' },
   { to: '/leaderboard', label: 'Ladder' },
-  { to: '/friends', label: 'Duel' },
+  { to: '/friends', label: 'Friends' },
   { to: '/profile', label: 'Profile' },
 ]
 
@@ -39,7 +41,7 @@ export function AppLayout() {
       <div className="app-content">
         <header className="sticky top-0 z-40 bg-bg">
           <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
-            <Logo />
+            <Logo logoSlug={profile?.logo_slug} />
 
             <nav className="ml-4 hidden items-center gap-1 md:flex">
               {links.map((link) => (
@@ -62,7 +64,9 @@ export function AppLayout() {
               {profile ? (
                 <>
                   <CoinPill coins={profile.coins} className="hidden sm:inline-flex" />
-                  <span className="hidden text-xs font-bold text-muted sm:inline">{profile.elo} ELO</span>
+                  <span className="hidden text-xs font-bold text-muted sm:inline" title="Daily routine ELO · Duel ELO">
+                    {profile.routine_elo ?? profile.elo} routine · {profile.duel_elo ?? 100} duel ELO
+                  </span>
                   {profile.username ? (
                     <Link
                       to="/profile"
@@ -73,7 +77,7 @@ export function AppLayout() {
                     </Link>
                   ) : null}
                   <Link to="/profile" className="focus-ring rounded-lg" title={profile.username ? `@${profile.username}` : 'Profile'}>
-                    <Avatar slug={profile.avatar_slug} size={38} src={profile.avatar_url} />
+                    <Avatar slug={profile.avatar_slug} size={38} src={profile.avatar_url} animation={profile.animation_slug} />
                   </Link>
                   <Button
                     variant="ghost"

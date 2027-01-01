@@ -162,3 +162,104 @@
     background: var(--surface-2);
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Profile animations (original CSS effects, no external assets)              */
+/* -------------------------------------------------------------------------- */
+.avatar-anim-wrap {
+  position: relative;
+  display: inline-flex;
+  border-radius: 0.65rem;
+  line-height: 0;
+  flex-shrink: 0;
+}
+
+.avatar-glow {
+  box-shadow: 0 0 0 2px rgba(124, 92, 255, 0.75), 0 0 18px 2px rgba(124, 92, 255, 0.55);
+  animation: avatarGlow 2.4s ease-in-out infinite;
+}
+@keyframes avatarGlow {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(124, 92, 255, 0.75), 0 0 12px 1px rgba(124, 92, 255, 0.45); }
+  50% { box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.8), 0 0 24px 4px rgba(124, 92, 255, 0.7); }
+}
+
+.avatar-pulse {
+  animation: avatarPulse 1.6s ease-in-out infinite;
+}
+@keyframes avatarPulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.55), 0 0 8px rgba(34, 211, 238, 0.35); }
+  50% { box-shadow: 0 0 0 3px rgba(34, 211, 238, 1), 0 0 22px rgba(34, 211, 238, 0.85); }
+}
+
+.avatar-shimmer {
+  overflow: hidden;
+}
+.avatar-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.65) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: avatarShimmer 2.2s linear infinite;
+  border-radius: inherit;
+}
+@keyframes avatarShimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.avatar-rainbow {
+  padding: 2px;
+  background: conic-gradient(from 0deg, #ff5f6d, #ffc371, #47cf73, #38bdf8, #a78bfa, #ff5f6d);
+  animation: avatarSpin 4s linear infinite;
+}
+@keyframes avatarSpin {
+  to { filter: hue-rotate(360deg); }
+}
+
+.avatar-frost {
+  animation: avatarFrost 3s ease-in-out infinite;
+}
+@keyframes avatarFrost {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(125, 211, 252, 0.6), 0 0 10px rgba(125, 211, 252, 0.4); }
+  50% { box-shadow: 0 0 0 2px rgba(224, 242, 254, 0.95), 0 0 20px rgba(125, 211, 252, 0.85); }
+}
+
+.avatar-sparkle::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image:
+    radial-gradient(circle, rgba(253, 230, 138, 0.95) 1.2px, transparent 1.6px),
+    radial-gradient(circle, rgba(255, 255, 255, 0.85) 1px, transparent 1.4px);
+  background-size: 10px 10px, 14px 14px;
+  background-position: 0 0, 6px 7px;
+  animation: avatarTwinkle 1.8s ease-in-out infinite;
+}
+@keyframes avatarTwinkle {
+  0%, 100% { opacity: 0.35; transform: rotate(0deg); }
+  50% { opacity: 1; transform: rotate(8deg); }
+}
+
+.avatar-wave {
+  animation: avatarWave 2.8s ease-in-out infinite;
+}
+@keyframes avatarWave {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.6), 0 0 8px rgba(56, 189, 248, 0.35); }
+  50% { box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.95), 0 0 18px rgba(56, 189, 248, 0.8); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar-glow,
+  .avatar-pulse,
+  .avatar-shimmer::after,
+  .avatar-rainbow,
+  .avatar-frost,
+  .avatar-sparkle::before,
+  .avatar-wave {
+    animation: none;
+  }
+}

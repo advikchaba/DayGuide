@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react'
 import { useEffect, useState } from 'react'
-import { getAvatar } from '../lib/themes'
+import { getAnimation, getAvatar } from '../lib/themes'
 import { RANK_TIERS, type RankInfo } from '../lib/types'
 
 /* -------------------------------------------------------------------------- */
@@ -188,20 +188,23 @@ export function Avatar({
   slug,
   size = 40,
   src,
+  animation,
 }: {
   slug: string | null | undefined
   size?: number
   src?: string | null
+  animation?: string | null
 }) {
   const avatar = getAvatar(slug)
   const [failed, setFailed] = useState(false)
+  const anim = getAnimation(animation)
 
   useEffect(() => {
     setFailed(false)
   }, [src])
 
-  if (src && !failed) {
-    return (
+  const inner =
+    src && !failed ? (
       <img
         src={src}
         alt=""
@@ -213,22 +216,27 @@ export function Avatar({
         className="inline-block shrink-0 rounded-lg object-cover"
         style={{ width: size, height: size }}
       />
+    ) : (
+      <span
+        className="inline-flex shrink-0 items-center justify-center rounded-lg text-center font-black"
+        style={{
+          width: size,
+          height: size,
+          fontSize: size * 0.34,
+          background: `color-mix(in srgb, ${avatar.accent} 22%, var(--surface-2))`,
+          color: avatar.accent,
+        }}
+        title={avatar.name}
+      >
+        {avatar.initials}
+      </span>
     )
-  }
+
+  if (!anim.css) return inner
 
   return (
-    <span
-      className="inline-flex shrink-0 items-center justify-center rounded-lg text-center font-black"
-      style={{
-        width: size,
-        height: size,
-        fontSize: size * 0.34,
-        background: `color-mix(in srgb, ${avatar.accent} 22%, var(--surface-2))`,
-        color: avatar.accent,
-      }}
-      title={avatar.name}
-    >
-      {avatar.initials}
+    <span className={`avatar-anim-wrap ${anim.css}`} style={{ width: size, height: size }}>
+      {inner}
     </span>
   )
 }

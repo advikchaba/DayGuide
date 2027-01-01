@@ -6,6 +6,10 @@ export interface AdminUserSummary {
   username: string | null
   coins: number
   elo: number
+  duel_elo: number
+  is_subscribed: boolean
+  subscription_until: string | null
+  subscription_plan: string | null
   avatar_slug: string
   avatar_url: string | null
   created_at: string

@@ -44,11 +44,21 @@ class ProfileOut(BaseModel):
     username_change_cost: int
     coins: int
     elo: int
+    routine_elo: int = 100
     rank: dict
+    routine_rank: dict | None = None
+    duel_elo: int = 100
+    duel_rank: dict | None = None
     avatar_slug: str
     avatar_url: str | None = None
     avatar_change_cost: int
     theme_slug: str
+    animation_slug: str = "anim-none"
+    logo_slug: str = "logo-classic"
+    notification_slug: str = "notif-default"
+    is_subscribed: bool = False
+    subscription_until: str | None = None
+    subscription_plan: str | None = None
     streak: int
     best_streak: int
     routines_completed: int
@@ -293,7 +303,10 @@ class LeaderboardEntry(BaseModel):
     avatar_slug: str
     avatar_url: str | None = None
     elo: int
+    routine_elo: int = 100
+    duel_elo: int = 100
     rank_name: str
+    duel_rank_name: str = "Copper"
     rank_color: str
     coins: int
     matches_won: int
@@ -333,7 +346,7 @@ class FriendSearchOut(BaseModel):
 class FriendRequestOut(BaseModel):
     id: int
     user_id: str
-    friend_id: str
+    friend_id: str | None = None
     status: str
     created_at: datetime
     username: str | None = None
@@ -346,20 +359,19 @@ class FriendOut(BaseModel):
     id: int
     user_id: str
     friend_id: str
-    status: str
-    created_at: datetime
     username: str | None = None
-    avatar_slug: str | None = None
+    avatar_slug: str = "spark"
     avatar_url: str | None = None
-    elo: int | None = None
+    elo: int = 100
 
 
-class SendFriendRequest(BaseModel):
+class FriendRequestSend(BaseModel):
     username: str = Field(min_length=3, max_length=20)
 
 
-class FriendAction(BaseModel):
-    request_id: int
+class FriendRequestsOut(BaseModel):
+    incoming: list[FriendRequestOut]
+    outgoing: list[FriendRequestOut]
 
 
 # --------------------------------------------------------------------------- #
@@ -396,14 +408,10 @@ class CommonRoutineOut(BaseModel):
     tasks: list[CommonRoutineTaskOut]
     creator_username: str | None = None
     friend_username: str | None = None
-    pending_delete: bool = False
-    delete_requested_by: str | None = None
 
 
 class DuelCreate(BaseModel):
     common_routine_id: int
-    # Optional: the API infers the other member of the common routine.
-    opponent_id: str | None = None
 
 
 class DuelTaskOut(BaseModel):
@@ -439,8 +447,10 @@ class DuelOut(BaseModel):
     common_routine_name: str
     challenger_id: str
     opponent_id: str
+    opponent_username: str | None = None
     status: str
     winner_id: str | None = None
+    winner_username: str | None = None
     created_at: datetime
     started_at: datetime | None = None
     finished_at: datetime | None = None
@@ -450,13 +460,10 @@ class DuelOut(BaseModel):
     total_tasks: int = 0
     my_progress: int = 0
     opponent_progress: int = 0
-    my_finished: bool = False
 
 
 class DuelTaskComplete(BaseModel):
-    duel_task_id: int
     local_time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
-    local_date: date | None = None
 
 
 class DuelProofOut(BaseModel):
@@ -468,6 +475,54 @@ class DuelProofOut(BaseModel):
     image_url: str | None = None
     duel: "DuelOut"
 
+
+class RoutineProofOut(BaseModel):
+    approved: bool
+    status: str
+    reason: str
+    confidence: float = 0.0
+    elo_awarded: int = 0
+    image_url: str | None = None
+    work_in_progress: bool = False
+    routine: "RoutineOut | None" = None
+
+
+# --------------------------------------------------------------------------- #
+# Subscription / coins / concentration
+# --------------------------------------------------------------------------- #
+class SubscriptionRequestIn(BaseModel):
+    plan: str = Field(pattern="^(month|year)$")
+    region: str = Field(default="india", pattern="^(india|international)$")
+    method: str = Field(default="upi", pattern="^(upi|card)$")
+    reference: str = Field(default="", max_length=120)
+
+
+class CoinOrderIn(BaseModel):
+    pack_slug: str = Field(min_length=1, max_length=32)
+    method: str = Field(default="upi", pattern="^(upi|card)$")
+    reference: str = Field(default="", max_length=120)
+
+
+class AdminSubscriptionGrant(BaseModel):
+    period: str = Field(pattern="^(month|year)$")
+
+
+class ConcentrationStartIn(BaseModel):
+    minutes: int = Field(default=30, ge=5, le=240)
+    mode: str = Field(default="browser", pattern="^(browser|agent)$")
+
+
+class ConcentrationObservation(BaseModel):
+    app: str = Field(default="", max_length=120)
+    title: str = Field(default="", max_length=300)
+    url: str = Field(default="", max_length=500)
+    seconds: int = Field(default=0, ge=0, le=3600)
+    hidden: bool = False
+
+
+class ConcentrationHeartbeatIn(BaseModel):
+    source: str = Field(default="web", pattern="^(web|agent)$")
+    observations: list[ConcentrationObservation] = Field(default_factory=list, max_length=20)
 
 # --------------------------------------------------------------------------- #
 # Late task pass
@@ -501,3 +556,4 @@ class AdminDeleteUserRequest(BaseModel):
 TokenResponse.model_rebuild()
 ProofVerificationOut.model_rebuild()
 DuelProofOut.model_rebuild()
+RoutineProofOut.model_rebuild()

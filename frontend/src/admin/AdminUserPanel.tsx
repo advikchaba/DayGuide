@@ -16,6 +16,7 @@ import { localDateString } from '../lib/time'
 import { useAuth } from '../state/AuthContext'
 import { useToast } from '../state/ToastContext'
 import { AdminEconomy } from './AdminEconomy'
+import { AdminSubscription } from './AdminSubscription'
 import { AdminReports } from './AdminReports'
 import { AdminRoutines } from './AdminRoutines'
 import { AdminShop } from './AdminShop'
@@ -224,7 +225,8 @@ export function AdminUserPanel({
 
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <Stat label="Coins" value={user.coins.toLocaleString()} />
-          <Stat label="ELO" value={user.elo.toLocaleString()} />
+          <Stat label="Routine ELO" value={user.elo.toLocaleString()} />
+          <Stat label="Duel ELO" value={(user.duel_elo ?? 100).toLocaleString()} />
           <Stat label="Current streak" value={user.streak} hint={`Best ${user.best_streak}`} />
           <Stat label="Routines" value={user.routines_count} hint={`${user.tasks_count} tasks`} />
           <Stat label="Tasks completed" value={user.tasks_completed.toLocaleString()} />
@@ -233,6 +235,8 @@ export function AdminUserPanel({
       </Card>
 
       <AdminEconomy user={user} onChanged={handleChanged} />
+
+      <AdminSubscription user={user} onChanged={handleChanged} />
 
       <AdminRoutines
         userId={user.id}

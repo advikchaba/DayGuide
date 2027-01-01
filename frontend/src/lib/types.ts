@@ -18,11 +18,21 @@ export interface Profile {
   username_change_cost: number
   coins: number
   elo: number
+  routine_elo: number
   rank: RankInfo
+  routine_rank: RankInfo
+  duel_elo: number
+  duel_rank: RankInfo
   avatar_slug: string
   avatar_url: string | null
   avatar_change_cost: number
   theme_slug: string
+  animation_slug: string
+  logo_slug: string
+  notification_slug: string
+  is_subscribed: boolean
+  subscription_until: string | null
+  subscription_plan: string | null
   streak: number
   best_streak: number
   routines_completed: number
@@ -92,7 +102,7 @@ export interface TaskCompleteResponse {
 export interface ShopItem {
   slug: string
   name: string
-  kind: 'theme' | 'avatar'
+  kind: 'theme' | 'avatar' | 'animation' | 'logo' | 'notification'
   description: string
   price: number
   rarity: 'common' | 'rare' | 'epic'
@@ -104,6 +114,11 @@ export interface ShopItem {
     emoji?: string
     image?: string
     mode?: 'dark' | 'light'
+    css?: string
+    color?: string
+    bg?: string
+    tone?: string
+    vibrate?: number[]
   }
   owned: boolean
   equipped: boolean
@@ -185,7 +200,10 @@ export interface LeaderboardEntry {
   avatar_slug: string
   avatar_url: string | null
   elo: number
+  routine_elo?: number
+  duel_elo?: number
   rank_name: string
+  duel_rank_name?: string
   rank_color: string
   coins: number
   matches_won: number
@@ -216,32 +234,34 @@ export interface FriendSearchResult {
   avatar_slug: string
   avatar_url: string | null
   elo: number
-  relationship: 'none' | 'friends' | 'request_sent' | 'request_received'
+  relationship: 'none' | 'friends' | 'sent' | 'received'
   request_id?: number | null
 }
 
 export interface FriendRequest {
   id: number
   user_id: string
-  friend_id: string
-  status: string
-  created_at: string
-  username?: string | null
-  avatar_slug?: string | null
-  avatar_url?: string | null
-  elo?: number | null
-}
-
-export interface Friend {
-  id: number
-  user_id: string
-  friend_id: string
-  status: string
-  created_at: string
   username: string | null
   avatar_slug: string | null
   avatar_url: string | null
   elo: number | null
+  status: string
+  created_at: string
+}
+
+export interface FriendRequests {
+  incoming: FriendRequest[]
+  outgoing: FriendRequest[]
+}
+
+export interface Friend {
+  id: number
+  friend_id: string
+  user_id: string
+  username: string | null
+  avatar_slug: string
+  avatar_url: string | null
+  elo: number
 }
 
 // --------------------------------------------------------------------------- #
@@ -265,8 +285,6 @@ export interface CommonRoutine {
   tasks: CommonRoutineTask[]
   creator_username: string | null
   friend_username: string | null
-  pending_delete?: boolean
-  delete_requested_by?: string | null
 }
 
 // --------------------------------------------------------------------------- #
@@ -305,8 +323,10 @@ export interface Duel {
   common_routine_name: string
   challenger_id: string
   opponent_id: string
+  opponent_username: string | null
   status: 'waiting' | 'active' | 'finished'
   winner_id: string | null
+  winner_username: string | null
   created_at: string
   started_at: string | null
   finished_at: string | null
@@ -316,7 +336,6 @@ export interface Duel {
   total_tasks: number
   my_progress: number
   opponent_progress: number
-  my_finished: boolean
 }
 
 export interface DuelProofResult {
@@ -326,7 +345,107 @@ export interface DuelProofResult {
   confidence: number
   elo_awarded: number
   image_url: string | null
+  work_in_progress?: boolean
   duel: Duel
+}
+
+export interface RoutineProofResult {
+  approved: boolean
+  status: 'pending' | 'approved' | 'rejected'
+  reason: string
+  confidence: number
+  elo_awarded: number
+  image_url: string | null
+  work_in_progress: boolean
+  routine: Routine
+}
+
+export interface SubscriptionRequestRow {
+  id: number
+  user_id: string
+  username: string | null
+  email: string | null
+  plan: 'month' | 'year'
+  region: 'india' | 'international'
+  method: string
+  amount: number
+  currency: string
+  reference: string
+  status: 'pending' | 'approved' | 'rejected'
+  created_at: string
+  reviewed_at: string | null
+}
+
+export interface CoinOrderRow {
+  id: number
+  user_id: string
+  username: string | null
+  email: string | null
+  pack_slug: string
+  coins: number
+  method: string
+  amount_inr: number
+  reference: string
+  status: 'pending' | 'approved' | 'rejected'
+  created_at: string
+  reviewed_at: string | null
+}
+
+export interface CoinPack {
+  slug: string
+  name: string
+  coins: number
+  amount_inr: number
+}
+
+export interface SubscriptionInfo {
+  subscribed: boolean
+  subscription_until: string | null
+  subscription_plan: string | null
+  plans: Record<'month' | 'year', Record<'india' | 'international', { amount: number; currency: string }>>
+  upi_id: string
+  card_available: boolean
+  coin_packs: CoinPack[]
+  requests: SubscriptionRequestRow[]
+  coin_orders: CoinOrderRow[]
+  is_admin: boolean
+}
+
+export interface ConcentrationSession {
+  id: number
+  mode: string
+  started_at: string
+  ends_at: string
+  seconds_left: number
+  blocked_seconds: number
+  elo_deducted: number
+  in_grace: boolean
+  grace_seconds_left: number
+  warning: string
+}
+
+export interface ConcentrationState {
+  active: boolean
+  session: ConcentrationSession | null
+  grace_seconds: number
+  elo_every_seconds: number
+  subscribed?: boolean
+  elo?: number
+  blocked_now?: boolean
+  blocked_reason?: string
+  elo_deducted_now?: number
+  new_elo?: number
+  ignored?: boolean
+}
+
+export interface ConcentrationRules {
+  blacklisted_apps: string[]
+  study_keywords: string[]
+  entertainment_keywords: string[]
+  youtube_policy: string
+  grace_seconds: number
+  elo_every_seconds: number
+  agent_command: string
 }
 
 export interface LatePassOption {

@@ -6,7 +6,8 @@ import { useToast } from '../state/ToastContext'
 import { useAuth } from '../state/AuthContext'
 
 const METRICS = [
-  { key: 'elo', label: 'ELO' },
+  { key: 'elo', label: 'Routine ELO' },
+  { key: 'duel_elo', label: 'Duel ELO' },
   { key: 'coins', label: 'Coins' },
   { key: 'streak', label: 'Best streak' },
 ] as const
@@ -45,8 +46,10 @@ export function LeaderboardPage() {
         return `${entry.coins.toLocaleString()} coins`
       case 'streak':
         return `${entry.streak} day streak`
+      case 'duel_elo':
+        return `${entry.duel_elo ?? 100} duel ELO`
       default:
-        return `${entry.elo} ELO`
+        return `${entry.elo} routine ELO`
     }
   }
 
@@ -54,13 +57,13 @@ export function LeaderboardPage() {
     <div className="space-y-6">
       <SectionTitle
         title="Global ladder"
-        subtitle="Six tiers, one ladder. Everyone starts at 100 ELO."
+        subtitle="Two ladders: daily routine ELO and duel ELO. Six tiers each, everyone starts at 100."
       />
 
       {/* Tier strip — the only place rank marks live. */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {RANK_TIERS.map((tier) => {
-          const mine = profile?.rank.name === tier.name
+          const mine = profile?.routine_rank?.name === tier.name || profile?.duel_rank?.name === tier.name
           return (
             <div
               key={tier.name}
@@ -109,7 +112,10 @@ export function LeaderboardPage() {
               <span className="text-2xl font-bold">#{board.you.position}</span>
               <Avatar slug={board.you.avatar_slug} size={36} src={board.you.avatar_url} />
               <span className="font-bold">@{board.you.username}</span>
-              <RankBadge rank={{ name: board.you.rank_name }} elo={board.you.elo} />
+              <RankBadge
+                rank={{ name: metric === 'duel_elo' ? board.you.duel_rank_name ?? board.you.rank_name : board.you.rank_name }}
+                elo={metric === 'duel_elo' ? board.you.duel_elo ?? 100 : board.you.elo}
+              />
               <span className="ml-auto text-sm font-bold">{metricValue(board.you)}</span>
               <span className="w-full text-xs text-muted sm:w-auto">of {board.total_players} ranked players</span>
             </Card>
@@ -133,11 +139,17 @@ export function LeaderboardPage() {
                       {entry.is_you ? <span className="ml-2 text-xs text-muted">you</span> : null}
                     </p>
                     <p className="text-xs text-muted">
-                      {entry.elo} ELO · {entry.coins.toLocaleString()} coins
+                      {entry.routine_elo ?? entry.elo} routine · {entry.duel_elo ?? 100} duel ELO ·{' '}
+                      {entry.coins.toLocaleString()} coins
                     </p>
                   </div>
                   <div className="ml-auto flex items-center gap-3">
-                    <RankBadge rank={{ name: entry.rank_name }} size="sm" />
+                    <RankBadge
+                      rank={{
+                        name: metric === 'duel_elo' ? entry.duel_rank_name ?? entry.rank_name : entry.rank_name,
+                      }}
+                      size="sm"
+                    />
                     <span className="hidden text-sm font-bold sm:inline">{metricValue(entry)}</span>
                   </div>
                 </li>
@@ -150,8 +162,9 @@ export function LeaderboardPage() {
           </Card>
 
           <p className="text-xs text-muted">
-            Ranked points come from checking tasks in near their scheduled time. Inside 20 minutes earns +30 to +50 ELO;
-            outside it, every minute off costs 2 ELO (30 minutes late is -60).
+            Routine ELO comes from checking tasks in near their scheduled time. Inside 20 minutes earns +30 to +50 ELO;
+            outside it, every minute off costs 2 ELO (30 minutes late is -60). Duel ELO comes from friend duels and
+            photo proofs.
           </p>
         </>
       )}

@@ -30,7 +30,7 @@ from ..security import generate_match_code
 from ..serializers import serialize_match, serialize_proof
 from ..services.proofs import finalize_proof
 from ..services.storage import public_url, save_proof_image
-from ..services.vision import verify_photo
+from ..services.vision import openrouter_ready, verify_photo
 
 router = APIRouter(prefix="/ranked", tags=["ranked"])
 
@@ -387,9 +387,11 @@ def ranked_leaderboard(
 @router.get("/verification")
 def verification_status() -> dict:
     """Lets the UI explain how photos are being judged."""
+    ready = openrouter_ready()
     return {
-        "provider": settings.vision_provider,
-        "automatic": settings.vision_provider in {"mock", "openai"},
+        "provider": "openrouter" if settings.vision_provider in {"openrouter", "openai"} else settings.vision_provider,
+        "automatic": ready or settings.vision_provider == "mock",
+        "work_in_progress": settings.vision_provider in {"openrouter", "openai"} and not ready,
         "auto_approve": settings.auto_approve_proofs if settings.vision_provider == "mock" else None,
         "reviewers": bool(settings.admin_email_set),
     }

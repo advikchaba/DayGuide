@@ -110,8 +110,28 @@ def _migrate_existing_tables() -> None:
 
     statements: list[str] = []
 
-    if "profiles" in tables and "avatar_path" not in columns("profiles"):
-        statements.append("ALTER TABLE profiles ADD COLUMN avatar_path VARCHAR(300)")
+    if "profiles" in tables:
+        profile_columns = columns("profiles")
+        if "avatar_path" not in profile_columns:
+            statements.append("ALTER TABLE profiles ADD COLUMN avatar_path VARCHAR(300)")
+        if "duel_elo" not in profile_columns:
+            statements.append("ALTER TABLE profiles ADD COLUMN duel_elo INTEGER NOT NULL DEFAULT 100")
+        if "subscription_until" not in profile_columns:
+            statements.append("ALTER TABLE profiles ADD COLUMN subscription_until TIMESTAMP")
+        if "subscription_plan" not in profile_columns:
+            statements.append("ALTER TABLE profiles ADD COLUMN subscription_plan VARCHAR(16)")
+        if "animation_slug" not in profile_columns:
+            statements.append(
+                "ALTER TABLE profiles ADD COLUMN animation_slug VARCHAR(48) NOT NULL DEFAULT 'anim-none'"
+            )
+        if "logo_slug" not in profile_columns:
+            statements.append(
+                "ALTER TABLE profiles ADD COLUMN logo_slug VARCHAR(48) NOT NULL DEFAULT 'logo-classic'"
+            )
+        if "notification_slug" not in profile_columns:
+            statements.append(
+                "ALTER TABLE profiles ADD COLUMN notification_slug VARCHAR(48) NOT NULL DEFAULT 'notif-default'"
+            )
 
     if "tasks" in tables and "scheduled_time" not in columns("tasks"):
         statements.append(

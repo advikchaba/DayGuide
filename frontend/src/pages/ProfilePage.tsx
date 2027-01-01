@@ -136,7 +136,12 @@ export function ProfilePage() {
       <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
         <Card className="space-y-4">
           <div className="flex flex-wrap items-center gap-4">
-            <Avatar slug={profile.avatar_slug} size={72} src={profile.avatar_url} />
+            <Avatar
+              slug={profile.avatar_slug}
+              size={72}
+              src={profile.avatar_url}
+              animation={profile.animation_slug}
+            />
             <div className="min-w-0">
               <h2 className="text-3xl tracking-tight">
                 {profile.username ? `@${profile.username}` : 'No username yet'}
@@ -144,7 +149,15 @@ export function ProfilePage() {
               <p className="text-sm text-muted">{profile.email}</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Badge tone="accent">{theme.name} theme</Badge>
-                <Badge tone="neutral">{profile.elo} ELO</Badge>
+                <Badge tone="neutral">
+                  Routine: {profile.routine_rank?.name ?? profile.rank.name} · {profile.routine_elo ?? profile.elo} ELO
+                </Badge>
+                <Badge tone="gold">
+                  Duel: {profile.duel_rank?.name ?? 'Copper'} · {profile.duel_elo ?? 100} ELO
+                </Badge>
+                <Badge tone={profile.is_subscribed ? 'success' : 'neutral'}>
+                  {profile.is_subscribed ? 'Plus member' : 'Free plan'}
+                </Badge>
               </div>
             </div>
             <div className="ml-auto">
@@ -153,7 +166,8 @@ export function ProfilePage() {
           </div>
 
           <p className="text-sm text-muted">
-            Your rank, tier and position are shown on the ladder page. This page is for your identity and history.
+            You have two ranks: one for the daily routine mode and one for duel mode. Both are shown on the
+            ladder page.
           </p>
 
           <div className="flex flex-wrap gap-2">
@@ -164,6 +178,12 @@ export function ProfilePage() {
               <Button variant="secondary">Change theme</Button>
             </Link>
             <ProfilePictureUpload />
+            <Link to="/subscription">
+              <Button variant="secondary">{profile.is_subscribed ? 'Manage plan' : 'Get Plus'}</Button>
+            </Link>
+            <Link to="/concentration">
+              <Button variant="ghost">Focus mode</Button>
+            </Link>
             <Link to="/leaderboard">
               <Button variant="ghost">View ladder</Button>
             </Link>
@@ -206,7 +226,8 @@ export function ProfilePage() {
         <Card>
           <h3 className="mb-3 text-sm font-bold uppercase tracking-[0.2em] text-muted">Career stats</h3>
           <div className="grid grid-cols-2 gap-3">
-            <Stat label="ELO" value={profile.elo} />
+            <Stat label="Routine ELO" value={profile.routine_elo ?? profile.elo} />
+            <Stat label="Duel ELO" value={profile.duel_elo ?? 100} />
             <Stat label="Coins" value={profile.coins.toLocaleString()} />
             <Stat label="Perfect routines" value={profile.routines_completed} />
             <Stat label="Tasks done" value={profile.tasks_completed} />

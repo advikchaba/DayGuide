@@ -1,8 +1,9 @@
 # DayGuide Android app
 
-This folder contains the Android package for the DayGuide web app. It is a **Trusted Web
-Activity (TWA)** wrapper around the canonical production site, so the Android app always serves the
-same deployed frontend, API, auth, and data as the website.
+This folder contains the Android package for the DayGuide web app. It is a **WebView** wrapper
+around the canonical production site, so the Android app always serves the same deployed frontend,
+API, auth, and data as the website. The WebView keeps a small memory and storage footprint, supports
+photo uploads for proof checks, and reports background time for Concentration mode.
 
 ## Identity
 
@@ -10,15 +11,15 @@ same deployed frontend, API, auth, and data as the website.
 | --- | --- |
 | App name | DayGuide |
 | Package ID | `com.advikchaba.routinery` |
-| Version | `1.0.4` (version code `5`) |
+| Version | `1.0.5` (version code `6`) |
 | Production host | `https://dayguide-advik-chaba.vercel.app` |
 | Start URL | `/` |
 | Minimum Android | API 24 (Android 7.0) |
 | Target Android | API 36 |
 
-The TWA opens in Chrome. It does not bundle a copy of the web app, so a normal app update on the
-site is visible immediately; publish a new Android build only when the wrapper, icon, package
-metadata, or version changes.
+The WebView loads the site directly. It does not bundle a copy of the web app, so a normal app
+update on the site is visible immediately; publish a new Android build only when the wrapper, icon,
+package metadata, or version changes.
 
 The package ID, keystore alias, and `routinery://sync-reminders` bridge keep their original names
 so existing installs can update and continue syncing reminders. The user-facing app name, launcher
@@ -26,15 +27,16 @@ label, icon, splash screen, and web host are DayGuide.
 
 ## Artifacts
 
-The current signed build is `release/dayguide-1.0.4-*`. Version `1.0.4` adds the post-sign-in
-notification prompt, sequential task unlocking, the browser reminder scheduler, and a web Fullscreen
-API fallback for devices where Chrome ignores the TWA immersive flag. The older
-`release/dayguide-1.0.3-*` and `release/routinery-1.0.1-*` files are kept for reference.
+The current signed build is `release/dayguide-1.0.5-*`. Version `1.0.5` switches the wrapper from a
+Trusted Web Activity to a WebView so the APK works on low-end devices, supports file uploads and
+reports background time for Concentration mode. The older builds are kept for reference.
 
 | File | Purpose |
 | --- | --- |
-| `release/dayguide-1.0.4-release.apk` | Signed release APK for direct installation and testing |
-| `release/dayguide-1.0.4-release.aab` | Signed release bundle to upload to Google Play Console |
+| `release/dayguide-1.0.5-release.apk` | Signed release APK for direct installation and testing |
+| `release/dayguide-1.0.5-release.aab` | Signed release bundle to upload to Google Play Console |
+| `release/dayguide-1.0.4-release.apk` | Previous signed build, kept for reference |
+| `release/dayguide-1.0.4-release.aab` | Previous signed bundle, kept for reference |
 | `release/dayguide-1.0.3-release.apk` | Previous signed build, kept for reference |
 | `release/dayguide-1.0.3-release.aab` | Previous signed bundle, kept for reference |
 | `release/routinery-1.0.1-release.apk` | Older signed build, kept for reference |
@@ -44,7 +46,7 @@ API fallback for devices where Chrome ignores the TWA immersive flag. The older
 Install the current APK on a connected device:
 
 ```powershell
-adb install -r mobile/release/dayguide-1.0.4-release.apk
+adb install -r mobile/release/dayguide-1.0.5-release.apk
 ```
 
 The APK is standalone-signed with the upload key in this folder. It is not a debug build.
@@ -219,14 +221,14 @@ $keyPass = (Get-Content ..\keystore\CREDENTIALS.txt |
 & "$env:ANDROID_HOME\build-tools\36.1.0\apksigner.bat" sign `
   --ks ..\keystore\routinery-upload.jks --ks-key-alias routinery `
   --ks-pass "pass:$storePass" --key-pass "pass:$keyPass" `
-  --out ..\release\dayguide-1.0.4-release.apk `
+  --out ..\release\dayguide-1.0.5-release.apk `
   app\build\outputs\apk\release\app-release-unsigned.apk
 
 & "$env:JAVA_HOME\bin\jarsigner.exe" `
   -keystore ..\keystore\routinery-upload.jks `
   -storepass $storePass -keypass $keyPass `
   -sigalg SHA256withRSA -digestalg SHA-256 `
-  -signedjar ..\release\dayguide-1.0.4-release.aab `
+  -signedjar ..\release\dayguide-1.0.5-release.aab `
   app\build\outputs\bundle\release\app-release.aab routinery
 ```
 
@@ -234,16 +236,16 @@ Verify the package/version and certificate before publishing:
 
 ```powershell
 & "$env:ANDROID_HOME\build-tools\36.1.0\apksigner.bat" verify --print-certs `
-  ..\release\dayguide-1.0.4-release.apk
+  ..\release\dayguide-1.0.5-release.apk
 
 & "$env:ANDROID_HOME\build-tools\36.1.0\aapt2.exe" dump badging `
-  ..\release\dayguide-1.0.4-release.apk |
+  ..\release\dayguide-1.0.5-release.apk |
   Select-String 'package:|application-label:'
 ```
 
-The checked-in Android source started as a Bubblewrap project, but the reminder feature and the
-security hardening are hand-maintained native layers. **Do not run `bubblewrap update` on this
-project without re-applying the reminder files and manifest entries.** `update` regenerates
+The checked-in Android source started as a Bubblewrap project, but the WebView launch activity, the
+reminder feature and the security hardening are hand-maintained native layers. **Do not run
+`bubblewrap update` on this project without re-applying those files and manifest entries.** `update` regenerates
 `AndroidManifest.xml`, `Application.java`, and `build.gradle`, which would remove the fullscreen
 metadata, backup/network hardening, exported-component flags, and reminder bridge. Build directly
 from the checked-in project instead.

@@ -423,3 +423,77 @@ export const AVATARS: AvatarDefinition[] = [
 export function getAvatar(slug: string | null | undefined): AvatarDefinition {
   return AVATARS.find((avatar) => avatar.slug === slug) ?? AVATARS[0]
 }
+
+/* -------------------------------------------------------------------------- */
+/* Profile animations (original CSS-only effects)                             */
+/* -------------------------------------------------------------------------- */
+export interface AnimationDefinition {
+  slug: string
+  name: string
+  css: string
+  color?: string
+}
+
+export const ANIMATIONS: AnimationDefinition[] = [
+  { slug: 'anim-none', name: 'No Animation', css: '' },
+  { slug: 'anim-glow', name: 'Aurora Glow', css: 'avatar-glow', color: '#7c5cff' },
+  { slug: 'anim-pulse', name: 'Neon Pulse', css: 'avatar-pulse', color: '#22d3ee' },
+  { slug: 'anim-shimmer', name: 'Gold Shimmer', css: 'avatar-shimmer', color: '#f5c542' },
+  { slug: 'anim-rainbow', name: 'Prism Sweep', css: 'avatar-rainbow' },
+  { slug: 'anim-frost', name: 'Frost Ring', css: 'avatar-frost', color: '#7dd3fc' },
+  { slug: 'anim-sparkle', name: 'Star Sparkle', css: 'avatar-sparkle', color: '#fde68a' },
+  { slug: 'anim-wave', name: 'Ocean Wave', css: 'avatar-wave', color: '#38bdf8' },
+]
+
+export function getAnimation(slug: string | null | undefined): AnimationDefinition {
+  return ANIMATIONS.find((animation) => animation.slug === slug) ?? ANIMATIONS[0]
+}
+
+/* -------------------------------------------------------------------------- */
+/* App logo colours                                                           */
+/* -------------------------------------------------------------------------- */
+export interface LogoDefinition {
+  slug: string
+  name: string
+  color: string
+  bg: string
+}
+
+export const LOGOS: LogoDefinition[] = [
+  { slug: 'logo-classic', name: 'Classic', color: '#ffffff', bg: '#242427' },
+  { slug: 'logo-ember', name: 'Ember', color: '#ff8a4c', bg: '#2a1408' },
+  { slug: 'logo-ocean', name: 'Ocean', color: '#60a5fa', bg: '#0b1b33' },
+  { slug: 'logo-mint', name: 'Mint', color: '#34d399', bg: '#06231a' },
+  { slug: 'logo-violet', name: 'Violet', color: '#a78bfa', bg: '#1b1033' },
+  { slug: 'logo-sunset', name: 'Sunset', color: '#fb7185', bg: '#2a0d1a' },
+  { slug: 'logo-gold', name: 'Gold', color: '#f5c542', bg: '#2a2106' },
+]
+
+export function getLogo(slug: string | null | undefined): LogoDefinition {
+  return LOGOS.find((logo) => logo.slug === slug) ?? LOGOS[0]
+}
+
+/* -------------------------------------------------------------------------- */
+/* Reminder notification styles                                               */
+/* -------------------------------------------------------------------------- */
+export interface NotificationStyle {
+  slug: string
+  name: string
+  emoji: string
+  tone: string
+  vibrate: number[]
+}
+
+export const NOTIFICATION_STYLES: NotificationStyle[] = [
+  { slug: 'notif-default', name: 'Default Reminder', emoji: '', tone: 'default', vibrate: [120] },
+  { slug: 'notif-chime', name: 'Chime Reminder', emoji: '🎐', tone: 'chime', vibrate: [80, 60, 80] },
+  { slug: 'notif-bell', name: 'Bell Reminder', emoji: '🔔', tone: 'bell', vibrate: [150, 80, 150] },
+  { slug: 'notif-ping', name: 'Ping Reminder', emoji: '📍', tone: 'ping', vibrate: [60] },
+  { slug: 'notif-pop', name: 'Pop Reminder', emoji: '✨', tone: 'pop', vibrate: [40, 40, 100] },
+  { slug: 'notif-soft', name: 'Soft Reminder', emoji: '🌙', tone: 'soft', vibrate: [200] },
+  { slug: 'notif-focus', name: 'Focus Reminder', emoji: '🎯', tone: 'focus', vibrate: [250, 120, 250] },
+]
+
+export function getNotificationStyle(slug: string | null | undefined): NotificationStyle {
+  return NOTIFICATION_STYLES.find((style) => style.slug === slug) ?? NOTIFICATION_STYLES[0]
+}

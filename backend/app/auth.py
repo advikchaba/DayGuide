@@ -24,6 +24,7 @@ from .database import get_db
 from .economy import AVATAR_CHANGE_COST, STARTING_COINS, rank_for
 from .models import DeletedAccount, Profile
 from .security import decode_dev_token, new_user_id
+from .services.billing import is_subscribed, subscription_until
 from .services.storage import public_url
 
 logger = logging.getLogger("dayguide.auth")
@@ -220,9 +221,23 @@ def require_admin(profile: Profile = Depends(get_current_profile)) -> Profile:
     return profile
 
 
+def _rank_payload(elo: int) -> dict:
+    rank = rank_for(elo)
+    return {
+        "name": rank.name,
+        "min_elo": rank.min_elo,
+        "max_elo": rank.max_elo,
+        "color": rank.color,
+        "progress": rank.progress,
+        "elo_to_next": rank.elo_to_next,
+    }
+
+
 def profile_payload(profile: Profile) -> dict:
     """Canonical profile representation returned by the API."""
-    rank = rank_for(profile.elo)
+    routine_elo = profile.elo
+    duel_elo = int(getattr(profile, "duel_elo", None) or 100)
+    until = subscription_until(profile)
     return {
         "id": profile.id,
         "email": profile.email,
@@ -231,19 +246,24 @@ def profile_payload(profile: Profile) -> dict:
         "username_changes": profile.username_changes,
         "username_change_cost": 400,
         "coins": profile.coins,
-        "elo": profile.elo,
-        "rank": {
-            "name": rank.name,
-            "min_elo": rank.min_elo,
-            "max_elo": rank.max_elo,
-            "color": rank.color,
-            "progress": rank.progress,
-            "elo_to_next": rank.elo_to_next,
-        },
+        # Daily routine ladder
+        "elo": routine_elo,
+        "routine_elo": routine_elo,
+        "rank": _rank_payload(routine_elo),
+        "routine_rank": _rank_payload(routine_elo),
+        # Duel ladder
+        "duel_elo": duel_elo,
+        "duel_rank": _rank_payload(duel_elo),
         "avatar_slug": profile.avatar_slug,
         "avatar_url": public_url(profile.avatar_path) if profile.avatar_path else None,
         "avatar_change_cost": AVATAR_CHANGE_COST,
         "theme_slug": profile.theme_slug,
+        "animation_slug": getattr(profile, "animation_slug", None) or "anim-none",
+        "logo_slug": getattr(profile, "logo_slug", None) or "logo-classic",
+        "notification_slug": getattr(profile, "notification_slug", None) or "notif-default",
+        "is_subscribed": is_subscribed(profile),
+        "subscription_until": until.isoformat() if until and is_subscribed(profile) else None,
+        "subscription_plan": profile.subscription_plan if is_subscribed(profile) else None,
         "streak": profile.streak,
         "best_streak": profile.best_streak,
         "routines_completed": profile.routines_completed,

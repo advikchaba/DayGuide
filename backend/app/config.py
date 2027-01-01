@@ -57,11 +57,19 @@ class Settings(BaseSettings):
     dev_auth: bool = True
     dev_jwt_secret: str = "routinery-dev-secret-change-me"
 
-    # --- Photo verification -----------------------------------------------
-    vision_provider: str = "mock"  # mock | openai | off
+    # --- Photo verification (OpenRouter) ----------------------------------
+    # openrouter with a key -> real AI check. Without a key, photo checks are
+    # "work in progress" and the app keeps working without verification.
+    # mock -> local heuristic used only by tests.
+    vision_provider: str = "openrouter"  # openrouter | openai | mock | off
+    openrouter_api_key: str = ""
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openrouter_model: str = "openai/gpt-4o-mini"
+    # Legacy aliases kept so old deployments do not crash; OpenRouter is used
+    # whenever OPENROUTER_API_KEY is set.
     vision_api_key: str = ""
-    vision_base_url: str = "https://api.openai.com/v1"
-    vision_model: str = "gpt-4o-mini"
+    vision_base_url: str = ""
+    vision_model: str = ""
     auto_approve_proofs: bool = True
     upload_dir: str = "uploads"
     max_upload_bytes: int = 8 * 1024 * 1024
@@ -69,6 +77,13 @@ class Settings(BaseSettings):
     public_base_url: str = ""
 
     admin_emails: str = ""
+
+    # --- Payments / subscription ------------------------------------------
+    upi_id: str = "9319203757@fam"
+
+    # --- Concentration mode ----------------------------------------------
+    concentration_grace_seconds: int = 120
+    concentration_elo_every_seconds: int = 30  # 1 ELO per 30 blocked seconds after grace
 
     # Seed a believable leaderboard on first run (never in production).
     seed_demo_players: bool = True

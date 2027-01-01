@@ -13,7 +13,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from ..auth import is_admin_profile, profile_payload, require_admin
-from ..catalog import DEFAULT_AVATAR, DEFAULT_THEME
+from ..catalog import DEFAULT_BY_KIND, DEFAULT_LOGO, DEFAULT_ANIMATION, DEFAULT_NOTIFICATION, DEFAULT_AVATAR, DEFAULT_THEME, KIND_COLUMNS
 from ..database import get_db, select_for_update
 from ..models import LedgerEntry, Profile, Purchase, Routine, ShopItem, Task
 from ..schemas import (
@@ -65,6 +65,10 @@ def _user_summary(
         "username": profile.username,
         "coins": profile.coins,
         "elo": profile.elo,
+        "duel_elo": int(getattr(profile, "duel_elo", None) or 100),
+        "is_subscribed": bool(profile.subscription_until and profile.subscription_until > __import__("datetime").datetime.now(__import__("datetime").timezone.utc)),
+        "subscription_until": profile.subscription_until.isoformat() if profile.subscription_until else None,
+        "subscription_plan": profile.subscription_plan,
         "avatar_slug": profile.avatar_slug,
         "avatar_url": public_url(profile.avatar_path) if profile.avatar_path else None,
         "created_at": profile.created_at.isoformat(),
@@ -561,10 +565,9 @@ def remove_shop_item(
 
     item = db.get(ShopItem, slug)
     if item:
-        if item.kind == "theme" and profile.theme_slug == slug:
-            profile.theme_slug = DEFAULT_THEME
-        elif item.kind == "avatar" and profile.avatar_slug == slug:
-            profile.avatar_slug = DEFAULT_AVATAR
+        column = KIND_COLUMNS.get(item.kind, "theme_slug")
+        if getattr(profile, column, None) == slug:
+            setattr(profile, column, DEFAULT_BY_KIND.get(item.kind, "dark"))
 
     db.delete(purchase)
     db.commit()

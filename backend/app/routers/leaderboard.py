@@ -14,7 +14,7 @@ from ..schemas import LeaderboardEntry, LeaderboardOut, ReviewRequest
 from ..serializers import serialize_match, serialize_proof
 from ..services.proofs import finalize_proof, unreward_proof
 from ..services.storage import public_url
-from ..services.vision import VerificationResult
+from ..services.vision import VerificationResult, openrouter_ready
 
 router = APIRouter(tags=["leaderboard"])
 
@@ -24,6 +24,8 @@ router = APIRouter(tags=["leaderboard"])
 # --------------------------------------------------------------------------- #
 def _entry(position: int, profile: Profile, viewer_id: str) -> dict:
     rank = rank_for(profile.elo)
+    duel_elo = int(getattr(profile, "duel_elo", None) or 100)
+    duel_rank = rank_for(duel_elo)
     return {
         "position": position,
         "user_id": profile.id,
@@ -31,7 +33,10 @@ def _entry(position: int, profile: Profile, viewer_id: str) -> dict:
         "avatar_slug": profile.avatar_slug,
         "avatar_url": public_url(profile.avatar_path) if profile.avatar_path else None,
         "elo": profile.elo,
+        "routine_elo": profile.elo,
+        "duel_elo": duel_elo,
         "rank_name": rank.name,
+        "duel_rank_name": duel_rank.name,
         "rank_color": rank.color,
         "coins": profile.coins,
         "matches_won": profile.matches_won,
@@ -43,12 +48,14 @@ def _entry(position: int, profile: Profile, viewer_id: str) -> dict:
 @router.get("/leaderboard", response_model=LeaderboardOut)
 def leaderboard(
     limit: int = Query(default=25, ge=1, le=100),
-    metric: str = Query(default="elo", pattern="^(elo|coins|matches_won|streak)$"),
+    metric: str = Query(default="elo", pattern="^(elo|routine_elo|duel_elo|coins|matches_won|streak)$"),
     profile: Profile = Depends(get_current_profile),
     db: Session = Depends(get_db),
 ) -> dict:
     column = {
         "elo": Profile.elo,
+        "routine_elo": Profile.elo,
+        "duel_elo": Profile.duel_elo,
         "coins": Profile.coins,
         "matches_won": Profile.matches_won,
         "streak": Profile.best_streak,
@@ -63,10 +70,17 @@ def leaderboard(
     )
     total = db.query(func.count(Profile.id)).filter(Profile.username.isnot(None)).scalar() or 0
 
+    my_value = (
+        profile.best_streak
+        if metric == "streak"
+        else profile.elo
+        if metric in ("elo", "routine_elo")
+        else getattr(profile, metric)
+    )
     my_position = (
         db.query(func.count(Profile.id))
         .filter(Profile.username.isnot(None))
-        .filter(column > getattr(profile, metric if metric != "streak" else "best_streak"))
+        .filter(column > my_value)
         .scalar()
         or 0
     ) + 1

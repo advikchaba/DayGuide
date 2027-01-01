@@ -37,6 +37,7 @@ export function NotificationCenter() {
   const { profile } = useAuth()
   const { push } = useToast()
   const location = useLocation()
+  const notificationSlug = profile?.notification_slug
 
   const [routines, setRoutines] = useState<Routine[]>([])
   const [permission, setPermission] = useState<NotificationPermissionState>(() =>
@@ -146,7 +147,7 @@ export function NotificationCenter() {
         timers.push(
           window.setTimeout(() => {
             if (notificationIsStale(targetTime)) return
-            void showReminderNotification(task, routine.name)
+            void showReminderNotification(task, routine.name, notificationSlug)
           }, delay),
         )
       }
@@ -155,7 +156,7 @@ export function NotificationCenter() {
     return () => {
       for (const timer of timers) window.clearTimeout(timer)
     }
-  }, [routines, permission])
+  }, [routines, permission, notificationSlug])
 
   const dismiss = () => {
     if (profile) dismissNotificationPrompt(profile.id, isApp)

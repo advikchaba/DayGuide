@@ -49,11 +49,21 @@ class Profile(Base):
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     coins: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Daily routine ladder ELO. Kept as `elo` so existing data and APIs keep working.
     elo: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+    # Separate ladder ELO for friend / photo duels.
+    duel_elo: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
 
     avatar_slug: Mapped[str] = mapped_column(String(48), default="spark", nullable=False)
     avatar_path: Mapped[str | None] = mapped_column(String(300), nullable=True)
     theme_slug: Mapped[str] = mapped_column(String(48), default="dark", nullable=False)
+    animation_slug: Mapped[str] = mapped_column(String(48), default="anim-none", nullable=False)
+    logo_slug: Mapped[str] = mapped_column(String(48), default="logo-classic", nullable=False)
+    notification_slug: Mapped[str] = mapped_column(String(48), default="notif-default", nullable=False)
+
+    # Paid subscription (Concentration mode). NULL or past = not subscribed.
+    subscription_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    subscription_plan: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
     streak: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     best_streak: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -433,6 +443,61 @@ class LateTaskPass(Base):
     coins_paid: Mapped[int] = mapped_column(Integer, default=1000, nullable=False)
 
     __table_args__ = (UniqueConstraint("user_id", "task_id", name="uq_late_task_pass"),)
+
+
+class SubscriptionRequest(Base):
+    """A UPI payment claim waiting for an administrator to confirm it."""
+
+    __tablename__ = "subscription_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
+    plan: Mapped[str] = mapped_column(String(16), nullable=False)  # month | year
+    region: Mapped[str] = mapped_column(String(16), default="india", nullable=False)  # india | international
+    method: Mapped[str] = mapped_column(String(16), default="upi", nullable=False)
+    amount: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)
+    reference: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)  # pending | approved | rejected
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class CoinOrder(Base):
+    """A request to buy a coin pack with UPI, confirmed by an administrator."""
+
+    __tablename__ = "coin_orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
+    pack_slug: Mapped[str] = mapped_column(String(32), nullable=False)
+    coins: Mapped[int] = mapped_column(Integer, nullable=False)
+    method: Mapped[str] = mapped_column(String(16), default="upi", nullable=False)
+    amount_inr: Mapped[int] = mapped_column(Integer, nullable=False)
+    reference: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class ConcentrationSession(Base):
+    """A concentration-mode study session with blocked-app tracking."""
+
+    __tablename__ = "concentration_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
+    mode: Mapped[str] = mapped_column(String(16), default="browser", nullable=False)  # browser | agent
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    blocked_seconds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    elo_deducted: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_heartbeat: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_agent_heartbeat: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
 class DeletedAccount(Base):

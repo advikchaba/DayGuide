@@ -1,4 +1,5 @@
 import { formatTime } from './time'
+import { getNotificationStyle } from './themes'
 
 export type NotificationPermissionState = NotificationPermission | 'unsupported'
 
@@ -56,25 +57,72 @@ export function registerNotificationWorker(): Promise<ServiceWorkerRegistration 
   return workerRegistration
 }
 
+/** Short beep pattern for the equipped reminder style (only while the page is open). */
+function playNotificationTone(slug: string | null | undefined): void {
+  const style = getNotificationStyle(slug)
+  if (style.tone === 'default') return
+  if (typeof window === 'undefined' || typeof AudioContext === 'undefined') return
+  try {
+    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!Ctor) return
+    const ctx = new Ctor()
+    const now = ctx.currentTime
+    const notes: number[][] =
+      style.tone === 'chime'
+        ? [[880, 0, 0.14], [1100, 0.16, 0.18]]
+        : style.tone === 'bell'
+          ? [[1320, 0, 0.22], [990, 0.24, 0.26]]
+          : style.tone === 'ping'
+            ? [[1560, 0, 0.08]]
+            : style.tone === 'pop'
+              ? [[520, 0, 0.07], [760, 0.08, 0.1]]
+              : style.tone === 'soft'
+                ? [[440, 0, 0.3]]
+                : [[700, 0, 0.1], [700, 0.14, 0.1], [940, 0.28, 0.16]]
+    for (const [freq, start, length] of notes) {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = style.tone === 'soft' ? 'sine' : 'triangle'
+      osc.frequency.value = freq
+      gain.gain.setValueAtTime(0.0001, now + start)
+      gain.gain.exponentialRampToValueAtTime(style.tone === 'focus' ? 0.16 : 0.1, now + start + 0.01)
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + start + length)
+      osc.connect(gain).connect(ctx.destination)
+      osc.start(now + start)
+      osc.stop(now + start + length + 0.02)
+    }
+    window.setTimeout(() => void ctx.close().catch(() => undefined), 1200)
+  } catch {
+    // Sound is a nice-to-have; never block a reminder on audio errors.
+  }
+}
+
 export async function showReminderNotification(
   task: ReminderNotificationTask,
   routineName: string,
+  styleSlug?: string | null,
 ): Promise<boolean> {
   if (getNotificationPermission() !== 'granted') return false
 
+  const style = getNotificationStyle(styleSlug)
   const body = `${routineName} · scheduled for ${formatTime(task.scheduled_time)}. Tap to check in.`
   const options: NotificationOptions = {
     body,
     icon: '/icons/icon-192.png',
     badge: '/icons/favicon-32.png',
     tag: `dayguide-task-${task.id ?? 'test'}`,
-    data: { url: '/app' },
+    data: { url: '/app', style: style.slug },
   }
+  if (style.vibrate?.length) {
+    ;(options as NotificationOptions & { vibrate?: number[] }).vibrate = style.vibrate
+  }
+  playNotificationTone(styleSlug)
 
+  const title = style.emoji ? `${style.emoji} ${task.title}` : task.title
   const registration = await registerNotificationWorker()
   if (registration) {
     try {
-      await registration.showNotification(task.title, options)
+      await registration.showNotification(title, options)
       return true
     } catch {
       // Fall through to the window Notification constructor on browsers that
@@ -83,7 +131,7 @@ export async function showReminderNotification(
   }
 
   try {
-    new Notification(task.title, options)
+    new Notification(title, options)
     return true
   } catch {
     return false
