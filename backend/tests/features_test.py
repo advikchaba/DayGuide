@@ -194,17 +194,63 @@ def main() -> None:
             json={"plan": "month", "region": "india", "method": "upi", "reference": ""},
         )
         check("UPI claim needs a reference", no_ref.status_code == 400, no_ref.text)
+        short_ref = client.post(
+            "/api/subscription/request",
+            headers=h,
+            json={"plan": "month", "region": "india", "method": "upi", "reference": "12ab"},
+        )
+        check("short or invalid reference is refused", short_ref.status_code == 400, short_ref.text)
         claim = client.post(
+            "/api/subscription/request",
+            headers=h,
+            json={"plan": "month", "region": "india", "method": "upi", "reference": "utr-123456"},
+        )
+        check("UPI claim is created", claim.status_code == 200 and claim.json()["request"]["status"] == "pending", claim.text)
+        check("reference is saved in clean upper case", claim.json()["request"]["reference"] == "UTR-123456", claim.json())
+        request_id = claim.json()["request"]["id"]
+        second_pending = client.post(
+            "/api/subscription/request",
+            headers=h,
+            json={"plan": "month", "region": "india", "method": "upi", "reference": "UTR-999999"},
+        )
+        check("second pending subscription claim is blocked", second_pending.status_code == 409, second_pending.text)
+        same_ref_coin = client.post(
+            "/api/coins/request",
+            headers=h,
+            json={"pack_slug": "coins-500", "method": "upi", "reference": "UTR-123456"},
+        )
+        check("one UTR cannot pay for a different claim", same_ref_coin.status_code == 409, same_ref_coin.text)
+        pending = client.get("/api/admin/subscription-requests", headers=ah).json()
+        check("admin sees pending claim oldest first", pending["items"] and pending["items"][0]["id"] == request_id, pending)
+        reject = client.post(
+            f"/api/admin/subscription-requests/{request_id}/reject",
+            headers=ah,
+            json={"note": "UTR not found in the bank statement."},
+        )
+        check("admin rejects with a reason", reject.status_code == 200 and reject.json()["request"]["status"] == "rejected", reject.text)
+        history = client.get("/api/subscription", headers=h).json()
+        rejected_row = next(row for row in history["requests"] if row["id"] == request_id)
+        check("user sees the rejection reason", rejected_row["review_note"] == "UTR not found in the bank statement.", rejected_row)
+        claim2 = client.post(
             "/api/subscription/request",
             headers=h,
             json={"plan": "month", "region": "india", "method": "upi", "reference": "UTR-123456"},
         )
-        check("UPI claim is created", claim.status_code == 200 and claim.json()["request"]["status"] == "pending", claim.text)
-        request_id = claim.json()["request"]["id"]
-        pending = client.get("/api/admin/subscription-requests", headers=ah).json()
-        check("admin sees pending claim", any(row["id"] == request_id for row in pending["items"]), pending)
+        check("a rejected UTR can be submitted again", claim2.status_code == 200, claim2.text)
+        request_id = claim2.json()["request"]["id"]
+        cancel = client.delete(f"/api/subscription/requests/{request_id}", headers=h)
+        check("user can cancel a pending claim", cancel.status_code == 200 and cancel.json()["request"]["status"] == "cancelled", cancel.text)
+        claim3 = client.post(
+            "/api/subscription/request",
+            headers=h,
+            json={"plan": "month", "region": "india", "method": "upi", "reference": "UTR-654321"},
+        )
+        check("user can send a new claim after cancelling", claim3.status_code == 200, claim3.text)
+        request_id = claim3.json()["request"]["id"]
         approve = client.post(f"/api/admin/subscription-requests/{request_id}/approve", headers=ah)
         check("admin approves claim and starts subscription", approve.status_code == 200, approve.text)
+        handled = client.post(f"/api/admin/subscription-requests/{request_id}/approve", headers=ah)
+        check("an approved claim cannot be approved twice", handled.status_code == 409, handled.text)
         me = client.get("/api/me", headers=h).json()
         check("user is subscribed for a month by default", me["is_subscribed"] is True and me["subscription_plan"] == "month", me)
         until_month = datetime.fromisoformat(me["subscription_until"])
@@ -223,6 +269,12 @@ def main() -> None:
         print("\n== buy coins ==")
         packs = client.get("/api/subscription", headers=h).json()["coin_packs"]
         check("coin packs are listed", len(packs) >= 3 and all(pack["coins"] > 0 for pack in packs), packs)
+        reused_sub_ref = client.post(
+            "/api/coins/request",
+            headers=h,
+            json={"pack_slug": "coins-500", "method": "upi", "reference": "UTR-654321"},
+        )
+        check("an approved UTR cannot be reused for coins", reused_sub_ref.status_code == 409, reused_sub_ref.text)
         order = client.post(
             "/api/coins/request",
             headers=h,
@@ -230,9 +282,26 @@ def main() -> None:
         )
         check("coin order is created", order.status_code == 200 and order.json()["order"]["status"] == "pending", order.text)
         order_id = order.json()["order"]["id"]
+        second_order = client.post(
+            "/api/coins/request",
+            headers=h,
+            json={"pack_slug": "coins-500", "method": "upi", "reference": "UTR-COINS-2"},
+        )
+        check("second pending coin order is blocked", second_order.status_code == 409, second_order.text)
+        cancel_order = client.delete(f"/api/coins/orders/{order_id}", headers=h)
+        check("user can cancel a pending coin order", cancel_order.status_code == 200 and cancel_order.json()["order"]["status"] == "cancelled", cancel_order.text)
+        order = client.post(
+            "/api/coins/request",
+            headers=h,
+            json={"pack_slug": "coins-500", "method": "upi", "reference": "UTR-COINS-1"},
+        )
+        check("cancelled coin order can be sent again", order.status_code == 200, order.text)
+        order_id = order.json()["order"]["id"]
         coins_before = client.get("/api/me", headers=h).json()["coins"]
         approved_order = client.post(f"/api/admin/coin-orders/{order_id}/approve", headers=ah)
         check("admin approves coin order", approved_order.status_code == 200, approved_order.text)
+        double_order = client.post(f"/api/admin/coin-orders/{order_id}/approve", headers=ah)
+        check("an approved coin order cannot be approved twice", double_order.status_code == 409, double_order.text)
         coins_after = client.get("/api/me", headers=h).json()["coins"]
         check("coins are credited", coins_after == coins_before + 500, (coins_before, coins_after))
 

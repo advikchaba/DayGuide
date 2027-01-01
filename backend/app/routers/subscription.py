@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_profile, is_admin_profile, profile_payload, require_admin
@@ -13,6 +15,7 @@ from ..database import get_db, select_for_update
 from ..economy import apply_rewards
 from ..models import CoinOrder, Profile, SubscriptionRequest
 from ..schemas import (
+    AdminReviewReject,
     AdminSubscriptionGrant,
     CoinOrderIn,
     SubscriptionRequestIn,
@@ -29,9 +32,55 @@ from ..services.billing import (
 
 router = APIRouter(tags=["subscription"])
 
+REFERENCE_PATTERN = re.compile(r"^[A-Z0-9-]{6,30}$")
+REFERENCE_IN_USE_STATUSES = ("pending", "approved")
+DEFAULT_REJECT_NOTE = "The payment could not be matched with the bank statement."
+
 
 def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
+
+
+def _normalize_reference(value: str) -> str:
+    reference = re.sub(r"\s+", "", value or "").upper()
+    if not REFERENCE_PATTERN.match(reference):
+        raise HTTPException(
+            status_code=400,
+            detail="Enter the UPI reference / UTR number from your payment app (6 to 30 letters or digits).",
+        )
+    return reference
+
+
+def _reference_in_use(db: Session, reference: str) -> bool:
+    """A single UPI payment cannot pay for two claims. Rejected or cancelled references can be reused."""
+    sub = (
+        db.query(SubscriptionRequest.id)
+        .filter(
+            func.upper(SubscriptionRequest.reference) == reference,
+            SubscriptionRequest.status.in_(REFERENCE_IN_USE_STATUSES),
+        )
+        .first()
+    )
+    if sub:
+        return True
+    coin = (
+        db.query(CoinOrder.id)
+        .filter(
+            func.upper(CoinOrder.reference) == reference,
+            CoinOrder.status.in_(REFERENCE_IN_USE_STATUSES),
+        )
+        .first()
+    )
+    return coin is not None
+
+
+def _has_pending(db: Session, model: type[SubscriptionRequest] | type[CoinOrder], user_id: str) -> bool:
+    return (
+        db.query(model.id)
+        .filter(model.user_id == user_id, model.status == "pending")
+        .first()
+        is not None
+    )
 
 
 def _request_payload(row: SubscriptionRequest, profile: Profile | None = None) -> dict:
@@ -47,6 +96,7 @@ def _request_payload(row: SubscriptionRequest, profile: Profile | None = None) -
         "currency": row.currency,
         "reference": row.reference,
         "status": row.status,
+        "review_note": row.review_note,
         "created_at": _iso(row.created_at),
         "reviewed_at": _iso(row.reviewed_at),
     }
@@ -64,6 +114,7 @@ def _coin_order_payload(row: CoinOrder, profile: Profile | None = None) -> dict:
         "amount_inr": row.amount_inr,
         "reference": row.reference,
         "status": row.status,
+        "review_note": row.review_note,
         "created_at": _iso(row.created_at),
         "reviewed_at": _iso(row.reviewed_at),
     }
@@ -117,8 +168,17 @@ def create_subscription_request(
 ) -> dict:
     if payload.method == "card":
         raise HTTPException(status_code=400, detail="Card payment is coming soon. Use UPI for now.")
-    if len(payload.reference.strip()) < 4:
-        raise HTTPException(status_code=400, detail="Add the UPI reference or UTR number after paying.")
+    if _has_pending(db, SubscriptionRequest, profile.id):
+        raise HTTPException(
+            status_code=409,
+            detail="You already have a subscription claim waiting for review. Check its status or cancel it first.",
+        )
+    reference = _normalize_reference(payload.reference)
+    if _reference_in_use(db, reference):
+        raise HTTPException(
+            status_code=409,
+            detail="This UPI reference is already used for another claim. Use the UTR of this payment.",
+        )
 
     amount, currency = plan_price(payload.plan, payload.region)
     row = SubscriptionRequest(
@@ -128,13 +188,42 @@ def create_subscription_request(
         method=payload.method,
         amount=amount,
         currency=currency,
-        reference=payload.reference.strip(),
+        reference=reference,
         status="pending",
     )
     db.add(row)
     db.commit()
     db.refresh(row)
-    return {"request": _request_payload(row, profile), "message": "Payment claim sent. An admin will confirm it."}
+    return {
+        "request": _request_payload(row, profile),
+        "message": "Payment claim sent. An admin will check the UTR against the bank statement. The result will show on this page.",
+    }
+
+
+@router.delete("/subscription/requests/{request_id}")
+def cancel_subscription_request(
+    request_id: int,
+    profile: Profile = Depends(get_current_profile),
+    db: Session = Depends(get_db),
+) -> dict:
+    row = select_for_update(
+        db.query(SubscriptionRequest).filter(
+            SubscriptionRequest.id == request_id,
+            SubscriptionRequest.user_id == profile.id,
+        ),
+        db,
+    ).one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Claim not found.")
+    if row.status != "pending":
+        raise HTTPException(status_code=409, detail="Only a pending claim can be cancelled.")
+    row.status = "cancelled"
+    row.reviewed_at = datetime.now(timezone.utc)
+    row.reviewed_by = "user"
+    row.review_note = "Cancelled by user."
+    db.commit()
+    db.refresh(row)
+    return {"cancelled": True, "request": _request_payload(row, profile)}
 
 
 @router.post("/coins/request")
@@ -148,8 +237,17 @@ def create_coin_order(
     pack = find_coin_pack(payload.pack_slug)
     if not pack:
         raise HTTPException(status_code=404, detail="That coin pack does not exist.")
-    if len(payload.reference.strip()) < 4:
-        raise HTTPException(status_code=400, detail="Add the UPI reference or UTR number after paying.")
+    if _has_pending(db, CoinOrder, profile.id):
+        raise HTTPException(
+            status_code=409,
+            detail="You already have a coin order waiting for review. Check its status or cancel it first.",
+        )
+    reference = _normalize_reference(payload.reference)
+    if _reference_in_use(db, reference):
+        raise HTTPException(
+            status_code=409,
+            detail="This UPI reference is already used for another claim. Use the UTR of this payment.",
+        )
 
     row = CoinOrder(
         user_id=profile.id,
@@ -157,13 +255,42 @@ def create_coin_order(
         coins=pack["coins"],
         method=payload.method,
         amount_inr=pack["amount_inr"],
-        reference=payload.reference.strip(),
+        reference=reference,
         status="pending",
     )
     db.add(row)
     db.commit()
     db.refresh(row)
-    return {"order": _coin_order_payload(row, profile), "message": "Coin order sent. An admin will confirm it."}
+    return {
+        "order": _coin_order_payload(row, profile),
+        "message": "Coin order sent. An admin will check the UTR against the bank statement. The result will show on this page.",
+    }
+
+
+@router.delete("/coins/orders/{order_id}")
+def cancel_coin_order(
+    order_id: int,
+    profile: Profile = Depends(get_current_profile),
+    db: Session = Depends(get_db),
+) -> dict:
+    row = select_for_update(
+        db.query(CoinOrder).filter(
+            CoinOrder.id == order_id,
+            CoinOrder.user_id == profile.id,
+        ),
+        db,
+    ).one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    if row.status != "pending":
+        raise HTTPException(status_code=409, detail="Only a pending order can be cancelled.")
+    row.status = "cancelled"
+    row.reviewed_at = datetime.now(timezone.utc)
+    row.reviewed_by = "user"
+    row.review_note = "Cancelled by user."
+    db.commit()
+    db.refresh(row)
+    return {"cancelled": True, "order": _coin_order_payload(row, profile)}
 
 
 # --------------------------------------------------------------------------- #
@@ -207,14 +334,23 @@ def admin_revoke_subscription(
 
 @router.get("/admin/subscription-requests")
 def admin_list_subscription_requests(
-    status_filter: str = Query(default="pending", alias="status", pattern="^(pending|approved|rejected|all)$"),
+    status_filter: str = Query(
+        default="pending",
+        alias="status",
+        pattern="^(pending|approved|rejected|cancelled|all)$",
+    ),
     _admin: Profile = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict:
     query = db.query(SubscriptionRequest)
     if status_filter != "all":
         query = query.filter(SubscriptionRequest.status == status_filter)
-    rows = query.order_by(SubscriptionRequest.created_at.desc()).limit(100).all()
+    order = (
+        SubscriptionRequest.created_at.asc()
+        if status_filter == "pending"
+        else SubscriptionRequest.created_at.desc()
+    )
+    rows = query.order_by(order).limit(100).all()
     return {
         "count": len(rows),
         "items": [_request_payload(row, db.get(Profile, row.user_id)) for row in rows],
@@ -227,19 +363,27 @@ def admin_approve_subscription_request(
     admin: Profile = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict:
-    row = db.get(SubscriptionRequest, request_id)
+    row = select_for_update(
+        db.query(SubscriptionRequest).filter(SubscriptionRequest.id == request_id),
+        db,
+    ).one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Request not found.")
     if row.status != "pending":
         raise HTTPException(status_code=409, detail="This request was already handled.")
-    profile = db.get(Profile, row.user_id)
+    profile = select_for_update(
+        db.query(Profile).filter(Profile.id == row.user_id),
+        db,
+    ).one_or_none()
     if not profile:
         raise HTTPException(status_code=404, detail="User not found.")
-    until = grant_subscription(db, profile, row.plan)
     row.status = "approved"
     row.reviewed_at = datetime.now(timezone.utc)
     row.reviewed_by = admin.email
-    db.commit()
+    row.review_note = None
+    # grant_subscription commits the plan change together with the reviewed claim.
+    until = grant_subscription(db, profile, row.plan)
+    db.refresh(row)
     return {
         "approved": True,
         "request": _request_payload(row, profile),
@@ -250,31 +394,43 @@ def admin_approve_subscription_request(
 @router.post("/admin/subscription-requests/{request_id}/reject")
 def admin_reject_subscription_request(
     request_id: int,
+    payload: AdminReviewReject | None = None,
     admin: Profile = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict:
-    row = db.get(SubscriptionRequest, request_id)
+    row = select_for_update(
+        db.query(SubscriptionRequest).filter(SubscriptionRequest.id == request_id),
+        db,
+    ).one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Request not found.")
     if row.status != "pending":
         raise HTTPException(status_code=409, detail="This request was already handled.")
+    note = ((payload.note if payload else "") or "").strip()
     row.status = "rejected"
     row.reviewed_at = datetime.now(timezone.utc)
     row.reviewed_by = admin.email
+    row.review_note = note[:300] or DEFAULT_REJECT_NOTE
     db.commit()
+    db.refresh(row)
     return {"rejected": True, "request": _request_payload(row, db.get(Profile, row.user_id))}
 
 
 @router.get("/admin/coin-orders")
 def admin_list_coin_orders(
-    status_filter: str = Query(default="pending", alias="status", pattern="^(pending|approved|rejected|all)$"),
+    status_filter: str = Query(
+        default="pending",
+        alias="status",
+        pattern="^(pending|approved|rejected|cancelled|all)$",
+    ),
     _admin: Profile = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict:
     query = db.query(CoinOrder)
     if status_filter != "all":
         query = query.filter(CoinOrder.status == status_filter)
-    rows = query.order_by(CoinOrder.created_at.desc()).limit(100).all()
+    order = CoinOrder.created_at.asc() if status_filter == "pending" else CoinOrder.created_at.desc()
+    rows = query.order_by(order).limit(100).all()
     return {
         "count": len(rows),
         "items": [_coin_order_payload(row, db.get(Profile, row.user_id)) for row in rows],
@@ -287,12 +443,18 @@ def admin_approve_coin_order(
     admin: Profile = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict:
-    row = db.get(CoinOrder, order_id)
+    row = select_for_update(
+        db.query(CoinOrder).filter(CoinOrder.id == order_id),
+        db,
+    ).one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Order not found.")
     if row.status != "pending":
         raise HTTPException(status_code=409, detail="This order was already handled.")
-    profile = select_for_update(db.query(Profile).filter(Profile.id == row.user_id), db).one_or_none()
+    profile = select_for_update(
+        db.query(Profile).filter(Profile.id == row.user_id),
+        db,
+    ).one_or_none()
     if not profile:
         raise HTTPException(status_code=404, detail="User not found.")
     apply_rewards(
@@ -304,7 +466,9 @@ def admin_approve_coin_order(
     row.status = "approved"
     row.reviewed_at = datetime.now(timezone.utc)
     row.reviewed_by = admin.email
+    row.review_note = None
     db.commit()
+    db.refresh(row)
     db.refresh(profile)
     return {
         "approved": True,
@@ -316,16 +480,23 @@ def admin_approve_coin_order(
 @router.post("/admin/coin-orders/{order_id}/reject")
 def admin_reject_coin_order(
     order_id: int,
+    payload: AdminReviewReject | None = None,
     admin: Profile = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict:
-    row = db.get(CoinOrder, order_id)
+    row = select_for_update(
+        db.query(CoinOrder).filter(CoinOrder.id == order_id),
+        db,
+    ).one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Order not found.")
     if row.status != "pending":
         raise HTTPException(status_code=409, detail="This order was already handled.")
+    note = ((payload.note if payload else "") or "").strip()
     row.status = "rejected"
     row.reviewed_at = datetime.now(timezone.utc)
     row.reviewed_by = admin.email
+    row.review_note = note[:300] or DEFAULT_REJECT_NOTE
     db.commit()
+    db.refresh(row)
     return {"rejected": True, "order": _coin_order_payload(row, db.get(Profile, row.user_id))}

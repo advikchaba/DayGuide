@@ -133,6 +133,11 @@ def _migrate_existing_tables() -> None:
                 "ALTER TABLE profiles ADD COLUMN notification_slug VARCHAR(48) NOT NULL DEFAULT 'notif-default'"
             )
 
+    if "subscription_requests" in tables and "review_note" not in columns("subscription_requests"):
+        statements.append("ALTER TABLE subscription_requests ADD COLUMN review_note VARCHAR(300)")
+    if "coin_orders" in tables and "review_note" not in columns("coin_orders"):
+        statements.append("ALTER TABLE coin_orders ADD COLUMN review_note VARCHAR(300)")
+
     if "tasks" in tables and "scheduled_time" not in columns("tasks"):
         statements.append(
             "ALTER TABLE tasks ADD COLUMN scheduled_time VARCHAR(5) NOT NULL DEFAULT '09:00'"

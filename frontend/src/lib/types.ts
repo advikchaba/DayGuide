@@ -371,7 +371,8 @@ export interface SubscriptionRequestRow {
   amount: number
   currency: string
   reference: string
-  status: 'pending' | 'approved' | 'rejected'
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled'
+  review_note: string | null
   created_at: string
   reviewed_at: string | null
 }
@@ -386,7 +387,8 @@ export interface CoinOrderRow {
   method: string
   amount_inr: number
   reference: string
-  status: 'pending' | 'approved' | 'rejected'
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled'
+  review_note: string | null
   created_at: string
   reviewed_at: string | null
 }

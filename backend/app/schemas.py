@@ -494,17 +494,21 @@ class SubscriptionRequestIn(BaseModel):
     plan: str = Field(pattern="^(month|year)$")
     region: str = Field(default="india", pattern="^(india|international)$")
     method: str = Field(default="upi", pattern="^(upi|card)$")
-    reference: str = Field(default="", max_length=120)
+    reference: str = Field(default="", max_length=40)
 
 
 class CoinOrderIn(BaseModel):
     pack_slug: str = Field(min_length=1, max_length=32)
     method: str = Field(default="upi", pattern="^(upi|card)$")
-    reference: str = Field(default="", max_length=120)
+    reference: str = Field(default="", max_length=40)
 
 
 class AdminSubscriptionGrant(BaseModel):
     period: str = Field(pattern="^(month|year)$")
+
+
+class AdminReviewReject(BaseModel):
+    note: str = Field(default="", max_length=300)
 
 
 class ConcentrationStartIn(BaseModel):
